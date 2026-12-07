@@ -65,4 +65,14 @@ Siblings: `../pacos`, `../omalocker`, `../omamastery`, `../omaclass`.
   Wi-Fi ran pim (branch `xmpp-sign-in`) as jmarchetti29 and sent a message that arrived.
   Fictional accounts only. Gotchas: ufw needs port 5222 open on the server computer; no sshd
   there, so the certificate was copied with LocalSend.
-- Next: set-your-away-message command in pim; then `mod_pim_policy` (1:1 rules).
+- 2026-12-07: web client for computers without StudentOS (branch `web-client`; plan in
+  docs/plan.md "Web client"): Converse.js 14.0.1, pinned by sha512 in
+  `server/web/converse.lock` and fetched by `bin/pim-web` (13 unit tests), served by
+  Prosody's `http_files` + `websocket` at https://pim.test:5281/chat/. `make live-web`:
+  8 checks pass in headless Chromium on the dev server (fictional accounts). **Not yet tried
+  from a Mac**, nor web-to-pim messaging by hand. Gotchas: Converse 14 is an ES module
+  (`type="module"`); after sign-out it leaves a blank page, so the page reloads on `logout`;
+  with `locked_muc_domain` the room list loads itself; `localStorage` keeps only the last
+  login name.
+- Next: try the web client from a Mac; set-your-away-message command in pim; then
+  `mod_pim_policy` (1:1 rules).

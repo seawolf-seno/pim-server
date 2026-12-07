@@ -110,6 +110,59 @@ Changes other repos need (to be made in their own sessions): pim (school setting
 certificate sign-in), pacos (package pim and the helper, install the school certificate and
 settings, writable data folder, Wi-Fi profile), PacTerminus (the key and certificate quest).
 
+## Web client for computers without Omarchy
+
+Decided with seno, 2026-12-07: students who don't have StudentOS yet (Macs first, and any
+computer with a current browser) use pim from a web page this server serves. The pim
+client stays the StudentOS app. Porting pim to macOS was set aside: its window runs inside
+Omarchy's shell (Linux and Wayland only), so a Mac build would be a second app to package
+and support.
+
+**What it is.** [Converse.js](https://conversejs.org) (MPL-2.0), an XMPP web client,
+served by Prosody's own `mod_http_files` with `mod_websocket` for the connection. Students
+open the page, sign in with their login (no `@domain`) and password, and get the same
+server: buddy lists by class, away during class, class and activity rooms. The rules are
+already on the server, so the web page gets them with no extra work.
+
+**Choices.**
+- Our own page (`server/web/index.html`) rather than the community module
+  `mod_conversejs`: that module loads Converse.js from its CDN by default, and a school page
+  should load nothing from anywhere but the school server. Prosody's built-in modules do the
+  rest.
+- Converse.js is pinned: `server/web/converse.lock` names the release and its npm sha512.
+  `bin/pim-web fetch` downloads it, refuses a mismatch, and unpacks only its `dist/` files.
+  Nothing is committed from upstream, and nothing loads from a CDN.
+- Settings, matching the server's rules: the school domain is locked (students type
+  `rteague29`, not `rteague29@pim.test`) and so is the rooms domain; no account
+  registration, contact requests or contact removal (buddy lists come from the school file);
+  no room invitations (rooms are members-only from the school file); OMEMO off (1:1 chats
+  are logged under the policy, so the client must not encrypt around the archive); the
+  ad-hoc commands stay on, so a teacher can open and close class chat from the web.
+- Shared Macs: chats are kept in the tab's session storage and cleared on sign-out, so
+  nothing stays in the browser after the student signs out or closes the tab.
+- HTTPS on port 5281 with the same certificate as XMPP. The dev page is
+  `https://pim.test:5281/chat/`; the school server gets a real name and a public certificate
+  (open decision 2).
+
+**Steps.**
+1. [x] `server/web/`: the page and the lock file; `bin/pim-web fetch` with tests.
+2. [x] Dev server: `pim-dev up` fetches the client into `.dev/web` and turns on
+       `http_files` and `websocket` on HTTPS, on the same addresses as XMPP.
+3. [x] Check it here (2026-12-07, `make live-web`, 8 checks): two students sign in from
+       headless Chromium, see their class groups and away in Biology, message each other,
+       list only their own rooms, and sign-out clears the tab. Still to try by hand: a web
+       student messaging a pim (Omarchy) student, and joining a room.
+4. [ ] Check it from a Mac on the same network (`PIM_LISTEN`): the Mac trusts
+       `.dev/certs/pim.test.crt` in Keychain Access and maps `pim.test` to the server's
+       address in `/etc/hosts`. Fictional accounts only.
+5. [ ] School server: the page at the school's own address with a public certificate,
+       once the server's home is decided.
+
+Not yet: rooms joined automatically (today a student opens them from "Query server" in
+the group chats menu; the server could publish each student's rooms as bookmarks), the AIM look (Converse.js has its own themes; a pim theme can come later), sounds,
+and sign-in by certificate (a browser can't use the laptop's TPM key the same way; students
+on the web page use a password).
+
 ## Open decisions
 
 1. Chat sign-in: decided 2026-11-19 (see "Automatic sign-in on the school network"):

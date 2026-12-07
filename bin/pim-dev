@@ -1,7 +1,8 @@
 #!/bin/bash
 # pim-dev: run a local pim server with the fictional school, as you (not root).
 #
-#   pim-dev up        seed .dev/ from fixtures/school, create accounts, start Prosody
+#   pim-dev up        seed .dev/ from fixtures/school, create accounts, fetch the
+#                     web client, start Prosody
 #   pim-dev down      stop it
 #   pim-dev status    is it running
 #   pim-dev log       follow the log
@@ -14,6 +15,10 @@
 # 127.0.0.1, so a second computer on the network can connect (0.0.0.0 for every
 # address). Anyone who can reach it can sign in with the dev password, so use it
 # on a network you trust, not school or public Wi-Fi.
+#
+# The web client is at https://pim.test:5281/chat/ (map pim.test to the server's
+# address in /etc/hosts and trust .dev/certs/pim.test.crt). Its first start
+# downloads the pinned Converse.js (bin/pim-web).
 #
 # Every fictional account's password is "pim-dev". Needs prosody
 # (sudo pacman -S prosody); the system service is not used.
@@ -65,6 +70,7 @@ seed() {
     0.0.0.0) interfaces='"0.0.0.0"' ;;
     *) interfaces+=", \"$listen\"" ;;
   esac
+  python3 -I "$root/bin/pim-web" fetch --out "$dev/web" --domain "$host"
   sed -e "s|@DEV@|$dev|g" -e "s|@MODULES@|$root/server/modules|g" -e "s|@INTERFACES@|$interfaces|g" \
     "$root/server/dev/prosody.cfg.lua.in" >"$cfg"
   if [[ -n ${PIM_FAKE_NOW:-} ]]; then
@@ -99,6 +105,7 @@ case ${1:-} in
     done
     if running; then
       echo "pim dev server on ${listen}:5222 (TLS; trust $dev/certs/$host.crt), domain $host."
+      echo "Web client: https://$host:5281/chat/ ($host must resolve to ${listen/0.0.0.0/this computer})."
       if [[ $listen != 127.0.0.1 ]]; then
         echo "Listening beyond this computer: other computers on the network can sign in."
         echo "Their clients set the server to this computer's address and trust the same certificate file."
@@ -124,7 +131,7 @@ case ${1:-} in
     echo "Deleted .dev/."
     ;;
   *)
-    sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'
+    sed -n '2,23p' "$0" | sed 's/^# \{0,1\}//'
     exit 1
     ;;
 esac

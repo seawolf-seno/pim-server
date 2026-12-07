@@ -1,0 +1,7 @@
+# The Converse.js release the web client serves. bin/pim-web fetch downloads it
+# and refuses anything whose sha512 differs. To update: take version, tarball and
+# integrity from https://registry.npmjs.org/converse.js/<version>, read the
+# release's CHANGES.md, then check the page against the dev server (docs/plan.md).
+version = "14.0.1"
+url = "https://registry.npmjs.org/converse.js/-/converse.js-14.0.1.tgz"
+sha512 = "9z+cqAxTwvBTFEmomCTsnA+d0drP4sS/NyE6mRPh7+4nVdv6cJMayFdYs54lL6fSJX4jJ9mX2FbyDnNdsApd1A=="

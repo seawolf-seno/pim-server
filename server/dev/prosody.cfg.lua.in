@@ -15,8 +15,12 @@ admins = { }
 interfaces = { @INTERFACES@ }
 local_interfaces = { "127.0.0.1" }
 c2s_ports = { 5222 }
+-- The web client (docs/plan.md): HTTPS only, on the same addresses as XMPP.
 http_ports = { }
-https_ports = { }
+https_ports = { 5281 }
+http_default_host = "pim.test"
+http_paths = { files = "/chat" }
+http_files_dir = "@DEV@/web"
 
 -- TLS like the school server, with a self-signed certificate bin/pim-dev makes
 -- in .dev/certs (clients trust .dev/certs/pim.test.crt).
@@ -35,6 +39,8 @@ modules_enabled = {
 	"adhoc";
 	"admin_shell";
 	"pim_classtime";  -- away during class
+	"http_files";     -- the web client's page and Converse.js (bin/pim-web)
+	"websocket";      -- the web client's connection
 }
 modules_disabled = { "s2s" }  -- no federation: only this school's accounts
 

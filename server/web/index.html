@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<!--
+  pim on the web: Converse.js against this school server, for computers without
+  StudentOS. Prosody serves this page and Converse.js's dist/ files from the same
+  place (bin/pim-web fetch puts them there), so nothing loads from anywhere else.
+  The settings follow the server's rules; see "Web client" in docs/plan.md.
+-->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>pim</title>
+  <link rel="stylesheet" href="dist/converse.min.css">
+  <script type="module" src="dist/converse.min.js"></script>
+</head>
+<body class="converse-fullscreen">
+  <noscript>pim needs JavaScript turned on.</noscript>
+  <script type="module">
+    // bin/pim-web fetch writes the school's domain here. The page is served by
+    // the XMPP server itself, so the websocket lives on the same address.
+    const domain = "@DOMAIN@";
+
+    // After signing out Converse leaves a blank page. Start over instead, so the
+    // next student gets a fresh sign-in form and nothing is left in memory.
+    converse.plugins.add("pim", {
+      initialize() {
+        this._converse.api.listen.on("logout", () => location.reload());
+      },
+    });
+
+    converse.initialize({
+      whitelisted_plugins: ["pim"],
+      view_mode: "fullscreen",
+      websocket_url: `wss://${location.host}/xmpp-websocket`,
+      discover_connection_methods: false,
+      assets_path: new URL("dist/", location.href).pathname,
+
+      // Students sign in with their school login only.
+      locked_domain: domain,
+      muc_domain: `rooms.${domain}`,
+      locked_muc_domain: "hidden",
+      allow_registration: false,
+
+      // Buddy lists and rooms come from the school file, not from users.
+      allow_contact_requests: false,
+      allow_contact_removal: false,
+      allow_muc_invitations: false,
+
+      // 1:1 chats are logged under the policy; the client must not encrypt
+      // around the safety archive.
+      blacklisted_plugins: ["converse-omemo"],
+
+      // Shared computers: keep chats only for this tab, and clear them on sign-out.
+      persistent_store: "sessionStorage",
+      clear_cache_on_logout: true,
+    });
+  </script>
+</body>
+</html>

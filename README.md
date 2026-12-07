@@ -54,6 +54,34 @@ server `127.0.0.1`, port 5222). The dev server requires TLS, like the school ser
 with a self-signed certificate `pim-dev` makes: trust `.dev/certs/pim.test.crt`. People and classes are in
 `fixtures/school/school.toml`; times in `fixtures/school/schedule.toml` (OmaMastery's format).
 
+## Web client (for computers without StudentOS)
+
+Students on a Mac, or any computer with a current browser, use pim from a web page the
+server serves: [Converse.js](https://conversejs.org) with the school's rules (login only,
+no contact requests or registration, no OMEMO, chats cleared on sign-out). Why and what's
+next: "Web client" in [docs/plan.md](docs/plan.md).
+
+`bin/pim-dev up` fetches it (`bin/pim-web fetch`: the release pinned in
+`server/web/converse.lock`, refused unless its sha512 matches) and serves it at
+**https://pim.test:5281/chat/**. Sign in as `rteague29`, password `pim-dev`.
+
+A browser on another computer needs two things, both for the dev server only:
+
+1. `pim.test` pointing at the server: add `192.168.1.20 pim.test rooms.pim.test` to
+   `/etc/hosts` (on a Mac: `sudo nano /etc/hosts`).
+2. The dev certificate trusted: copy `.dev/certs/pim.test.crt` over, then on a Mac open it
+   in Keychain Access and set it to Always Trust; in Chromium on Linux, import it under
+   Settings → Privacy and security → Security → Manage certificates.
+
+Start the server with `PIM_LISTEN` as above and open port 5281 as well as 5222:
+
+```sh
+sudo ufw allow from 192.168.0.0/16 to any port 5281 proto tcp
+```
+
+The school server will have a real name and a public certificate, so students won't need
+either step.
+
 ## The school file and schedule
 
 ```sh
@@ -74,4 +102,7 @@ make test   # pim-seed (Python), class schedule and room rules (Lua 5.4)
 `tests/live_classtime.py` and `tests/live_rooms.py` sign in fictional students and
 teachers against the dev server (pinned as above, freshly started) and check buddy-list
 groups, away in class, class chat, and the rooms' rules. They need `slixmpp` (see the
-files' docstrings).
+files' docstrings). `make live-web` (`tests/live_web.mjs`) signs two students in to the
+web client in headless Chromium and checks buddy lists, away in class, a message each way,
+the room list and sign-out; it needs `chromium` and Node 22 or later, and changes nothing
+on the computer (Chromium trusts only the dev certificate, and only for that run).

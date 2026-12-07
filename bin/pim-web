@@ -1,0 +1,137 @@
+#!/usr/bin/env python3
+"""pim-web: put pim's web client (Converse.js) where Prosody serves it.
+
+    pim-web fetch --out DIR --domain pim.test
+
+Downloads the Converse.js release named in server/web/converse.lock, refuses it
+unless its sha512 matches, and writes into DIR:
+  index.html    server/web/index.html with the school's domain filled in
+  dist/         the release's dist/ files only
+  VERSION       the release in dist/, so a second run skips the download
+
+Called by bin/pim-dev; a school server runs it the same way.
+"""
+
+import argparse
+import base64
+import hashlib
+import io
+import re
+import shutil
+import sys
+import tarfile
+import tomllib
+import urllib.request
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+WEB = ROOT / "server" / "web"
+DOMAIN_RE = re.compile(r"^[a-z0-9]([a-z0-9-]{0,62}\.)+[a-z]{2,63}$")
+PREFIX = "package/dist/"
+MAX_BYTES = 64 * 1024 * 1024
+TIMEOUT = 60
+
+
+class WebError(Exception):
+    pass
+
+
+def load_lock(path):
+    """Read and check the lock file: an https URL and a base64 sha512."""
+    with open(path, "rb") as f:
+        lock = tomllib.load(f)
+    for key in ("version", "url", "sha512"):
+        if not isinstance(lock.get(key), str) or not lock[key]:
+            raise WebError(f"{path}: {key} is missing")
+    if not lock["url"].startswith("https://"):
+        raise WebError(f"{path}: url must be https")
+    try:
+        if len(base64.b64decode(lock["sha512"], validate=True)) != 64:
+            raise ValueError
+    except ValueError:
+        raise WebError(f"{path}: sha512 must be base64 of 64 bytes") from None
+    return lock
+
+
+def verify(data, sha512):
+    """Refuse data whose sha512 isn't the pinned one."""
+    got = base64.b64encode(hashlib.sha512(data).digest()).decode()
+    if got != sha512:
+        raise WebError("download doesn't match the sha512 in converse.lock; not using it")
+
+
+def download(url):
+    req = urllib.request.Request(url, headers={"User-Agent": "pim-web"})
+    with urllib.request.urlopen(req, timeout=TIMEOUT) as resp:
+        data = resp.read(MAX_BYTES + 1)
+    if len(data) > MAX_BYTES:
+        raise WebError("download is larger than expected; not using it")
+    return data
+
+
+def unpack_dist(data, dest):
+    """Write the archive's dist/ files into dest. Only regular files and folders,
+    only under dist/, and never outside dest."""
+    dest.mkdir(parents=True)
+    with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as tar:
+        members = []
+        for m in tar.getmembers():
+            if not m.name.startswith(PREFIX) or m.name == PREFIX:
+                continue
+            if not (m.isfile() or m.isdir()):
+                raise WebError(f"archive has a link or device: {m.name}")
+            m = m.replace(name=m.name[len(PREFIX):])
+            members.append(m)
+        if not any(m.name == "converse.min.js" for m in members):
+            raise WebError("archive has no dist/converse.min.js")
+        # The "data" filter refuses absolute paths, "..", and anything that
+        # would land outside dest.
+        tar.extractall(dest, members=members, filter="data")
+
+
+def write_page(out, domain):
+    page = (WEB / "index.html").read_text()
+    if "@DOMAIN@" not in page:
+        raise WebError("server/web/index.html has no @DOMAIN@ to fill in")
+    (out / "index.html").write_text(page.replace("@DOMAIN@", domain))
+
+
+def fetch(out, domain, lock_path=WEB / "converse.lock", get=download):
+    """Make out ready to serve. Downloads only when out/VERSION differs."""
+    if not DOMAIN_RE.match(domain):
+        raise WebError(f"not a domain name: {domain!r}")
+    lock = load_lock(lock_path)
+    out.mkdir(parents=True, exist_ok=True)
+    version_file = out / "VERSION"
+    current = version_file.read_text().strip() if version_file.exists() else None
+    if current != lock["version"] or not (out / "dist").is_dir():
+        data = get(lock["url"])
+        verify(data, lock["sha512"])
+        fresh = out / "dist.new"
+        shutil.rmtree(fresh, ignore_errors=True)
+        unpack_dist(data, fresh)
+        shutil.rmtree(out / "dist", ignore_errors=True)
+        fresh.rename(out / "dist")
+        version_file.write_text(lock["version"] + "\n")
+    write_page(out, domain)
+    return lock["version"]
+
+
+def main(argv=None):
+    p = argparse.ArgumentParser(prog="pim-web", description=__doc__.split("\n")[0])
+    sub = p.add_subparsers(dest="cmd", required=True)
+    f = sub.add_parser("fetch", help="download, check and unpack the web client")
+    f.add_argument("--out", required=True, type=Path)
+    f.add_argument("--domain", required=True)
+    args = p.parse_args(argv)
+    try:
+        version = fetch(args.out, args.domain)
+    except (WebError, OSError, tarfile.TarError) as e:
+        print(f"pim-web: {e}", file=sys.stderr)
+        return 1
+    print(f"Web client: Converse.js {version} in {args.out}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
