@@ -155,7 +155,12 @@ already on the server, so the web page gets them with no extra work.
 4. [ ] Check it from a Mac on the same network (`PIM_LISTEN`): the Mac trusts
        `.dev/certs/pim.test.crt` in Keychain Access and maps `pim.test` to the server's
        address in `/etc/hosts`. Fictional accounts only.
-5. [ ] School server: the page at the school's own address with a public certificate,
+5. [ ] Test server on the school's internal network (decided with seno, 2026-12-07): an
+       Ubuntu 24.04 server on a subnet only a few test devices reach, an internal DNS name,
+       a self-signed certificate the devices trust, the fictional school with a random
+       password per account. `deploy/ubuntu/install.sh`, checked in a container
+       (`make ubuntu-check`); next, the real server.
+6. [ ] School server: the page at the school's own address with a public certificate,
        once the server's home is decided.
 
 Not yet: rooms joined automatically (today a student opens them from "Query server" in

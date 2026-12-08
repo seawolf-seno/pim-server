@@ -1,0 +1,64 @@
+-- pim school server on Ubuntu. deploy/ubuntu/install.sh writes this to
+-- /etc/prosody/prosody.cfg.lua with @DOMAIN@, @LISTEN@ and the paths filled in;
+-- edit the template in the pim-server repo and re-run the install, not the copy.
+--
+-- Listens on the server's own address on the test network and on 127.0.0.1;
+-- the install also limits ports 5222 and 5281 to the test subnet with ufw.
+
+pidfile = "/run/prosody/prosody.pid"
+plugin_paths = { "@MODULES@" }
+log = {
+	info = "/var/log/prosody/prosody.log";
+	error = "/var/log/prosody/prosody.err";
+}
+
+admins = { }
+interfaces = { "127.0.0.1", "@LISTEN@" }
+local_interfaces = { "127.0.0.1" }
+c2s_ports = { 5222 }
+
+-- The web client (docs/plan.md "Web client"): HTTPS only.
+http_ports = { }
+https_ports = { 5281 }
+http_default_host = "@DOMAIN@"
+http_paths = { files = "/chat" }
+http_files_dir = "@WEB@"
+
+-- Self-signed for the test (install.sh makes it); devices trust
+-- /etc/prosody/certs/@DOMAIN@.crt. A real rollout replaces it.
+certificates = "certs"
+c2s_require_encryption = true
+
+authentication = "internal_hashed"
+storage = "internal"
+allow_registration = false
+
+modules_enabled = {
+	"roster"; "saslauth"; "tls"; "disco"; "carbons"; "pep"; "private"; "blocklist";
+	"vcard4"; "vcard_legacy"; "ping"; "time"; "smacks"; "csi_simple";
+	"mam";            -- message archive (docs/policy.md: the safety archive)
+	"groups";         -- buddy lists from pim-seed's groups.txt
+	"adhoc";
+	"admin_shell";    -- prosodyctl shell, local socket only
+	"pim_classtime";  -- away during class
+	"http_files";     -- the web client's page and Converse.js (bin/pim-web)
+	"websocket";      -- the web client's connection
+}
+modules_disabled = { "s2s" }  -- no federation: only this school's accounts
+
+-- Test setting: the school's retention is still an open policy decision.
+archive_expires_after = "1w"
+default_archive_policy = true
+
+groups_file = "@SEED@/groups.txt"
+pim_school_file = "@SEED@/school.json"
+
+VirtualHost "@DOMAIN@"
+
+Component "rooms.@DOMAIN@" "muc"
+	modules_enabled = { "muc_mam"; "pim_classroom" }
+	restrict_room_creation = true   -- only the school's rooms (mod_pim_classroom)
+	pim_classroom_outside_class = "open"
+	muc_room_default_public = false
+	muc_room_default_members_only = true
+	muc_room_default_persistent = true

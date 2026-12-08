@@ -20,7 +20,7 @@ the policy.
 
 ## Try it locally
 
-Needs `prosody` (`sudo pacman -S prosody`). It runs as you, on 127.0.0.1 only, with its
+Needs `prosody` (Arch: `sudo pacman -S prosody`; Ubuntu: Prosody 13 from Prosody's own packages, see [deploy/ubuntu/README.md](deploy/ubuntu/README.md)). It runs as you, on 127.0.0.1 only, with its
 data in `.dev/`; the system service isn't used.
 
 ```sh

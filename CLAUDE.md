@@ -74,5 +74,14 @@ Siblings: `../pacos`, `../omalocker`, `../omamastery`, `../omaclass`.
   (`type="module"`); after sign-out it leaves a blank page, so the page reloads on `logout`;
   with `locked_muc_domain` the room list loads itself; `localStorage` keeps only the last
   login name.
-- Next: try the web client from a Mac; set-your-away-message command in pim; then
+- 2026-12-07: Ubuntu 24.04 test-server install (`deploy/ubuntu/install.sh`, README there):
+  Prosody 13 from packages.prosody.im, `--domain` (internal DNS name), `--listen`,
+  `--subnet` (ufw rules only if ufw is on), self-signed cert, fictional school with one
+  random password per account in `/root/pim-server-passwords.txt`. `make ubuntu-check`
+  (Docker; `DOCKER="sudo docker"` on seno's laptop) passes in an ubuntu:24.04 container on
+  Prosody 13.0.8: install, sign-in with a generated password, web page, re-run keeps
+  accounts, and the dev workflow. **Not yet run on a real server**: systemd and ufw are
+  untested. Gotchas: Prosody 13's `adduser` needs the server running (admin socket);
+  packaged `prosodyctl start` refuses without `--force` when there's no systemd.
+- Next: run the install on seno's Ubuntu test server (test subnet); try the web client from a Mac; set-your-away-message command in pim; then
   `mod_pim_policy` (1:1 rules).

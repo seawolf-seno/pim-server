@@ -21,7 +21,7 @@
 # downloads the pinned Converse.js (bin/pim-web).
 #
 # Every fictional account's password is "pim-dev". Needs prosody
-# (sudo pacman -S prosody); the system service is not used.
+# (Arch: sudo pacman -S prosody; Ubuntu: deploy/ubuntu/README.md); the system service is not used.
 set -euo pipefail
 
 root=$(cd "$(dirname "$0")/.." && pwd)
@@ -33,7 +33,7 @@ listen=${PIM_LISTEN:-127.0.0.1}
 
 need_prosody() {
   command -v prosody >/dev/null && command -v prosodyctl >/dev/null || {
-    echo "pim-dev: prosody isn't installed (sudo pacman -S prosody)" >&2
+    echo "pim-dev: prosody isn't installed (Arch: sudo pacman -S prosody; Ubuntu: deploy/ubuntu/README.md)" >&2
     exit 1
   }
 }
