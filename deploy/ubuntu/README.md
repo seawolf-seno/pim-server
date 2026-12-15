@@ -23,7 +23,7 @@ internal DNS name for the server.
 git clone https://github.com/seawolf-seno/pim-server.git
 cd pim-server
 sudo deploy/ubuntu/install.sh --domain chat.example.internal \
-     --listen 10.20.30.5 --subnet 10.20.30.0/24
+     --listen 10.20.30.5 --subnet 10.20.30.0/24 --struggles-archive none
 ```
 
 It installs Prosody 13 from Prosody's own packages (Ubuntu's own is the older 0.12) and

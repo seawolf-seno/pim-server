@@ -20,6 +20,10 @@
 # address in /etc/hosts and trust .dev/certs/pim.test.crt). Its first start
 # downloads the pinned Converse.js (bin/pim-web).
 #
+# PIM_STRUGGLES_ARCHIVE=sender pim-dev up keeps students' copies of struggle-wall
+# posts in the safety archive; the default, none, keeps them out. Which one the
+# school uses is leadership's call (docs/plan.md).
+#
 # Every fictional account's password is "pim-dev". Needs prosody
 # (Arch: sudo pacman -S prosody; Ubuntu: deploy/ubuntu/README.md); the system service is not used.
 set -euo pipefail
@@ -82,7 +86,13 @@ seed() {
     *) interfaces+=", \"$listen\"" ;;
   esac
   python3 -I "$root/bin/pim-web" fetch --out "$dev/web" --domain "$host"
+  local archive=${PIM_STRUGGLES_ARCHIVE:-none}
+  [[ $archive == none || $archive == sender ]] || {
+    echo "pim-dev: PIM_STRUGGLES_ARCHIVE must be none or sender" >&2
+    exit 1
+  }
   sed -e "s|@DEV@|$dev|g" -e "s|@MODULES@|$root/server/modules|g" -e "s|@INTERFACES@|$interfaces|g" \
+    -e "s|@STRUGGLES_ARCHIVE@|$archive|g" \
     "$root/server/dev/prosody.cfg.lua.in" >"$cfg"
   if [[ -n ${PIM_FAKE_NOW:-} ]]; then
     [[ $PIM_FAKE_NOW =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}\ [0-9]{2}:[0-9]{2}$ ]] || {
@@ -142,7 +152,7 @@ case ${1:-} in
     echo "Deleted .dev/."
     ;;
   *)
-    sed -n '2,23p' "$0" | sed 's/^# \{0,1\}//'
+    sed -n '2,28p' "$0" | sed 's/^# \{0,1\}//'
     exit 1
     ;;
 esac

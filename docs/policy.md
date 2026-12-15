@@ -51,6 +51,24 @@ the 1:1 limits and hours (planned `mod_pim_policy`).
 - Planned: **test mode**, no messaging at all during an assessment, switched on the same
   way as "AI off, scheduled" in the StudentOS deck.
 
+## Struggle wall
+
+Built 2026-12-14 (`mod_pim_struggles`), dev server only. A student can post what they're
+stuck on in a class to the class's teacher, without their name, for OmaMastery's
+Struggles tab. The server enforces:
+
+- Only students of that class can post to it; every other attempt gets the same refusal.
+- At most 5 posts per student per class per hour (a counter in memory only, under a key
+  that changes at each restart).
+- The teacher's copy comes from the wall, never from the student: no login, name or
+  message id. No login or post text in the server's logs (one count an hour).
+- What students are told: "Your teacher won't see your name. For anything serious,
+  message your teacher or counselor directly."
+- **Open for leadership:** whether the student's own copy goes into the safety archive
+  (so an archive reader could find who wrote a worrying post) or nowhere (anonymous to
+  everyone). The server does either (`pim_struggles_archive`), and refuses posts until
+  it is set. Students must be told which one is true.
+
 ## Two records, two purposes
 
 1. **The student's own record: their Locker** (OmaLocker). The device is the system of

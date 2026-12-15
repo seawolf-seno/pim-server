@@ -12,6 +12,9 @@ rooms. It's [Prosody](https://prosody.im) (XMPP) plus a few school modules.
 - **Class and activity rooms:** one per class and activity, kept in step with the school
   file. During class only the teacher posts until they open class chat
   (`server/modules/mod_pim_classroom.lua`).
+- **Struggle wall:** a student posts what they're stuck on to `struggles.<domain>`; the
+  class's teacher gets it with no sender (for OmaMastery's Struggles tab). Students of
+  the class only, 5 posts per class per hour (`server/modules/mod_pim_struggles.lua`).
 - **Policy:** rooms plus logged 1:1, see [docs/policy.md](docs/policy.md) (draft).
 - **Plan:** [docs/plan.md](docs/plan.md).
 
@@ -96,12 +99,13 @@ unless `--real`, and refuses `--real` inside a git repository. It prints counts,
 ## Tests
 
 ```sh
-make test   # pim-seed (Python), class schedule and room rules (Lua 5.4)
+make test   # pim-seed (Python), class schedule, room and struggle-wall rules (Lua 5.4)
 ```
 
-`tests/live_classtime.py` and `tests/live_rooms.py` sign in fictional students and
-teachers against the dev server (pinned as above, freshly started) and check buddy-list
-groups, away in class, class chat, and the rooms' rules. They need `slixmpp` (see the
+`tests/live_classtime.py`, `tests/live_rooms.py` and `tests/live_struggles.py` sign in
+fictional students and teachers against the dev server (pinned as above, freshly started)
+and check buddy-list groups, away in class, class chat, the rooms' rules and the struggle
+wall (run `live_struggles.py` once per `PIM_STRUGGLES_ARCHIVE` setting). They need `slixmpp` (see the
 files' docstrings). `make live-web` (`tests/live_web.mjs`) signs two students in to the
 web client in headless Chromium and checks buddy lists, away in class, a message each way,
 the room list and sign-out; it needs `chromium` and Node 22 or later, and changes nothing

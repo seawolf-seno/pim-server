@@ -4,12 +4,17 @@
 # accounts, passwords, messages and the certificate.
 #
 #   sudo deploy/ubuntu/install.sh --domain chat.example.internal \
-#        --listen 10.20.30.5 --subnet 10.20.30.0/24
+#        --listen 10.20.30.5 --subnet 10.20.30.0/24 --struggles-archive none
 #
 #   --domain   the server's internal DNS name; also the chat domain, so logins
 #              are name@DOMAIN and the web page is https://DOMAIN:5281/chat/
 #   --listen   this server's IPv4 address on the test network
 #   --subnet   the test network (CIDR) allowed through ufw to ports 5222 and 5281
+#   --struggles-archive none|sender
+#              whether a student's own copy of a struggle-wall post is kept in
+#              the safety archive ("sender") or not at all ("none"). For the
+#              school server this is leadership's call (docs/plan.md); for a
+#              fictional test server either works.
 #
 # Installs Prosody 13 from Prosody's own package source, the school modules and
 # web client into /opt/pim-server, the fictional school into /etc/pim-server,
@@ -24,13 +29,13 @@ app=/opt/pim-server
 etc=/etc/pim-server
 state=/var/lib/pim-server
 passwords=/root/pim-server-passwords.txt
-domain='' listen='' subnet=''
+domain='' listen='' subnet='' struggles_archive=''
 
 die() { echo "install: $*" >&2; exit 1; }
 step() { echo "== $*"; }
 
 usage() {
-  sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'
+  sed -n '2,24p' "$0" | sed 's/^# \{0,1\}//'
   exit 1
 }
 
@@ -40,10 +45,13 @@ parse_args() {
       --domain) domain=${2:-}; shift 2 ;;
       --listen) listen=${2:-}; shift 2 ;;
       --subnet) subnet=${2:-}; shift 2 ;;
+      --struggles-archive) struggles_archive=${2:-}; shift 2 ;;
       *) usage ;;
     esac
   done
-  [[ -n $domain && -n $listen && -n $subnet ]] || usage
+  [[ -n $domain && -n $listen && -n $subnet && -n $struggles_archive ]] || usage
+  [[ $struggles_archive == none || $struggles_archive == sender ]] ||
+    die "--struggles-archive must be none or sender"
   [[ $domain =~ ^[a-z0-9]([a-z0-9-]{0,62}\.)+[a-z]{2,63}$ ]] ||
     die "--domain must be a lowercase DNS name such as chat.example.internal"
   python3 -I -c 'import ipaddress, sys
@@ -135,6 +143,7 @@ write_config() {
   [[ -f $cfg.before-pim ]] || cp "$cfg" "$cfg.before-pim"
   sed -e "s|@DOMAIN@|$domain|g" -e "s|@LISTEN@|$listen|g" -e "s|@MODULES@|$app/server/modules|g" \
     -e "s|@WEB@|$state/web|g" -e "s|@SEED@|$state/seed|g" \
+    -e "s|@STRUGGLES_ARCHIVE@|$struggles_archive|g" \
     "$repo/deploy/ubuntu/prosody.cfg.lua.in" >"$cfg.new"
   chown root:prosody "$cfg.new"
   chmod 640 "$cfg.new"
@@ -228,6 +237,7 @@ main() {
   echo "  pim (Omarchy): XMPP account, address login@$domain, certificate file: a copy of"
   echo "                 /etc/prosody/certs/$domain.crt"
   echo "  web:           https://$domain:5281/chat/ (the device trusts the same certificate)"
+  echo "  struggle wall: struggles.$domain (students' copies archived: $struggles_archive)"
   echo "  passwords:     $passwords"
 }
 

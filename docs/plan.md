@@ -173,11 +173,56 @@ the group chats menu; the server could publish each student's rooms as bookmarks
 and sign-in by certificate (a browser can't use the laptop's TPM key the same way; students
 on the web page use a password).
 
-## Open decisions
+## Struggle wall
+
+Started 2026-12-14 from OmaMastery's `docs/struggle-wall-pim.md` (its side is done).
+No Prosody or community module does this (mod_firewall's FORWARD re-sends from the
+server's address but can't check class membership or keep the limiter key in memory), so
+it's our own component.
+
+1. [x] `mod_pim_struggles` at `struggles.<domain>` (pure logic in
+       `pim_struggles.lib.lua`, 9 tests): students of the class only, one line of at most
+       500 characters, 5 per student per class per hour, forwarded to the teacher from the
+       wall with `<struggle class at>`, a receipt to the student, disco#items lists the
+       student's own classes. Dev config and the Ubuntu install (`--struggles-archive`).
+       `tests/live_struggles.py`: 9 checks, with each archive setting.
+2. [ ] "Stuck?" button in the web client (a pim Converse plugin in `server/web/`).
+3. [ ] Getting posts into OmaMastery on the teacher's computer (a bridge here; later pim).
+
+An offline teacher finds posts in their archive (MAM): there is no offline queue here
+(mod_offline is off), so whatever takes posts into OmaMastery must read the archive.
+
+## Decisions for leadership
+
+Not ours to pick. The server is built so any answer works; each changes only what's said.
+
+1. **Struggle posts and the safety archive.** (a) The student's own copy is archived with
+   their account: the teacher still can't see who wrote a post, but an archive reader can
+   find a student whose post raised a safety concern. (b) Nothing of the student's side is
+   archived: anonymous to everyone, and a worrying post can only be answered in class or
+   school-wide. Changes: `pim_struggles_archive = "sender"` or `"none"`
+   (`install.sh --struggles-archive`), and what students and families are told. Until it
+   is set the wall refuses posts.
+2. **Where the school server runs and its address.** A school machine on the PacOS
+   network, a school data center or a hosted server; and its DNS name. Changes: the
+   `--domain`, the certificate (a public one for the real name, so phones and iPads trust
+   it), the web address students open, and the time zone (the server's is the school's).
+3. **How families are told.** Handbook, a letter, the consent form, or all three: that
+   messages are archived, who can read them, and how the struggle wall works. No code
+   changes; students wait for it.
+4. **The safety archive's rules** (`policy.md`): retention (`archive_expires_after`;
+   dev and test: 1 week), whether parents may request their child's messages, rights at
+   18, and how a report reaches a mandated reporter.
+5. **Class rooms outside class time**: open to students (today's default) or teacher-only
+   (`pim_classroom_outside_class`), and quiet hours.
+6. **Approving the policy and consent**, the gate for any real student.
+
+## Open decisions (seno and IT)
 
 1. Chat sign-in: decided 2026-11-19 (see "Automatic sign-in on the school network"):
    pacos-installed passwords for the teacher pilot, then a certificate per laptop.
-2. Where the school server runs (one of the pilot servers?), and its time zone (the
-   server's local time is the school's).
-3. Where class lists come from for real: Blackbaud on the server, or OmaMastery.
-4. Safety archive: retention, parent requests, age 18, report path (`policy.md`).
+2. Where class lists come from for real: Blackbaud on the server, or OmaMastery.
+3. Prosody itself logs "Authenticated as login@domain" when someone signs in (its own
+   info-level line, not ours), which breaks "no names in logs". Options: log only warnings
+   and errors to file on the school server, or filter that line. Struggle-wall lines never
+   name anyone.

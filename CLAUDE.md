@@ -93,5 +93,14 @@ Siblings: `../pacos`, `../omalocker`, `../omamastery`, `../omaclass`.
   them away. To fix in the pim plugin (step 3).
 - 2026-12-14: `make ubuntu-check` passes again (seno ran it); `web-client` merged into main
   (fast-forward) and both pushed. Still only on the dev server and in a container.
+- 2026-12-14: struggle wall on the server (branch `struggle-wall`): `mod_pim_struggles` at
+  `struggles.<domain>`, `pim_struggles.lib.lua` (9 tests), dev config, Ubuntu install
+  (`--struggles-archive none|sender`, required). `tests/live_struggles.py` 9 checks pass on
+  the dev server with fictional accounts, once per archive setting. "Decisions for
+  leadership" list started in docs/plan.md. No client posts yet (step 3). Gotchas: mod_mam never archives messages sent to a
+  bare host JID (`pre-message/host`), so "sender" stores the student's copy itself; slixmpp
+  raises no `message` event for a bodyless message (use an `in` filter) and doesn't know
+  RFC 6120's `policy-violation`; a test run that dies leaves a smacks-hibernated session
+  that later passes stanzas on to the next session.
 - Next: run the install on seno's Ubuntu test server (test subnet); try the web client from a Mac; set-your-away-message command in pim; then
   `mod_pim_policy` (1:1 rules).

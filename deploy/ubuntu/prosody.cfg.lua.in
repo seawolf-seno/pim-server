@@ -62,3 +62,9 @@ Component "rooms.@DOMAIN@" "muc"
 	muc_room_default_public = false
 	muc_room_default_members_only = true
 	muc_room_default_persistent = true
+
+-- The struggle wall (mod_pim_struggles). install.sh's --struggles-archive sets
+-- whether students' own copies of posts are archived; for the school server
+-- that is leadership's call (docs/plan.md).
+Component "struggles.@DOMAIN@" "pim_struggles"
+	pim_struggles_archive = "@STRUGGLES_ARCHIVE@"

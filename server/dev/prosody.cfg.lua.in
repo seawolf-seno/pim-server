@@ -60,3 +60,9 @@ Component "rooms.pim.test" "muc"
 	muc_room_default_public = false
 	muc_room_default_members_only = true
 	muc_room_default_persistent = true
+
+-- The struggle wall (mod_pim_struggles). Whether a student's own copy of a post
+-- stays in the safety archive is leadership's call (docs/plan.md); pim-dev sets
+-- it from PIM_STRUGGLES_ARCHIVE ("none" unless told otherwise) so both can be tested.
+Component "struggles.pim.test" "pim_struggles"
+	pim_struggles_archive = "@STRUGGLES_ARCHIVE@"

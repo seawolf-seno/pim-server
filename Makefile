@@ -10,6 +10,7 @@ test-seed:
 test-lua:
 	lua5.4 tests/test_schedule.lua
 	lua5.4 tests/test_rooms.lua
+	lua5.4 tests/test_struggles.lua
 
 # Needs the dev server running, pinned: PIM_FAKE_NOW="2026-11-09 10:00" bin/pim-dev up
 live-web:

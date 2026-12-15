@@ -23,7 +23,8 @@ rm -rf /root/pim-server/.dev /root/pim-server/build
 echo "== production install"
 ip=$(hostname -I | awk '{print $1}')
 domain=chat.pim.internal
-/root/pim-server/deploy/ubuntu/install.sh --domain "$domain" --listen "$ip" --subnet "$ip/32"
+/root/pim-server/deploy/ubuntu/install.sh --domain "$domain" --listen "$ip" --subnet "$ip/32" \
+  --struggles-archive none
 pass "install.sh runs on Ubuntu 24.04"
 
 grep -E "Activated service '(c2s|https)'" /var/log/prosody/prosody.log | sed 's/^.*info\t//' || true
@@ -42,21 +43,26 @@ password=$(awk -F'\t' '$1 ~ /^rteague29@/ {print $2}' /root/pim-server-passwords
 [[ $(stat -c %a /root/pim-server-passwords.txt) == 600 ]] || fail "password file isn't 0600"
 pass "each account has its own password, in a root-only file"
 
-python3 -I - "$login" "$password" "$ip" "$crt" <<'EOF' || fail "sign-in with the generated password"
+python3 -I - "$login" "$password" "$ip" "$crt" <<'EOF' || fail "sign-in with the generated password, or the struggle wall"
 import asyncio, ssl, sys
 import slixmpp
 jid, password, ip, cert = sys.argv[1:]
 c = slixmpp.ClientXMPP(jid, password)
 c.ssl_context = ssl.create_default_context(cafile=cert)
+c.register_plugin("xep_0030")
 done = asyncio.get_event_loop().create_future()
-c.add_event_handler("session_start", lambda _: done.set_result(True))
+async def started(_):
+    # The struggle wall lists the student's own classes (Biology, English 10).
+    items = await c.plugin["xep_0030"].get_items(jid="struggles." + jid.split("@")[1])
+    done.set_result(len(items["disco_items"]["items"]) == 2)
+c.add_event_handler("session_start", started)
 c.add_event_handler("failed_auth", lambda _: done.set_result(False))
 c.connect((ip, 5222))
 ok = asyncio.get_event_loop().run_until_complete(asyncio.wait_for(done, 15))
 c.disconnect()
 sys.exit(0 if ok else 1)
 EOF
-pass "a fictional student signs in over TLS with their generated password"
+pass "a fictional student signs in over TLS with their generated password and sees the struggle wall"
 
 code=$(curl -sS --resolve "$domain:5281:$ip" --cacert "$crt" -o /dev/null -w "%{http_code}" \
   "https://$domain:5281/chat/")
@@ -66,7 +72,8 @@ curl -sS --resolve "$domain:5281:$ip" --cacert "$crt" "https://$domain:5281/chat
 pass "web page is served over HTTPS with the server's certificate"
 
 before=$(sha256sum /root/pim-server-passwords.txt)
-/root/pim-server/deploy/ubuntu/install.sh --domain "$domain" --listen "$ip" --subnet "$ip/32" >/dev/null
+/root/pim-server/deploy/ubuntu/install.sh --domain "$domain" --listen "$ip" --subnet "$ip/32" \
+  --struggles-archive none >/dev/null
 [[ $(sha256sum /root/pim-server-passwords.txt) == "$before" ]] || fail "a second install changed passwords"
 pass "running the install again keeps accounts and passwords"
 prosodyctl stop --force >/dev/null
