@@ -83,5 +83,13 @@ Siblings: `../pacos`, `../omalocker`, `../omamastery`, `../omaclass`.
   accounts, and the dev workflow. **Not yet run on a real server**: systemd and ufw are
   untested. Gotchas: Prosody 13's `adduser` needs the server running (admin socket);
   packaged `prosodyctl start` refuses without `--force` when there's no systemd.
+- 2026-12-14: before merging `web-client`: `make test` (26 + 14) and the live tests pass on
+  the dev server (fictional accounts): classtime 7, rooms 11, `make live-web` 8, including the
+  first run after a fresh start (6 of 6). Fixed: `pim-dev down` now waits for Prosody to exit
+  (an `up` straight after used to say "Already running" and quit); live-web check 3 now
+  checks a classmate shows away instead of the student's own status line, which raced on a
+  fresh server. Found: Converse 14 shows contacts' away icon but **not their status text**
+  ("In Biology · Block 2"), and a student's own line can say "I am online" while others see
+  them away. To fix in the pim plugin (step 3).
 - Next: run the install on seno's Ubuntu test server (test subnet); try the web client from a Mac; set-your-away-message command in pim; then
   `mod_pim_policy` (1:1 rules).

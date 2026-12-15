@@ -42,6 +42,17 @@ running() {
   [[ -f $dev/prosody.pid ]] && kill -0 "$(cat "$dev/prosody.pid")" 2>/dev/null
 }
 
+# Stop Prosody and wait for it to exit, so an "up" right after works.
+stop() {
+  kill "$(cat "$dev/prosody.pid")"
+  for _ in $(seq 100); do
+    running || return 0
+    sleep 0.1
+  done
+  echo "pim-dev: Prosody is still running after 10 seconds" >&2
+  return 1
+}
+
 ctl() { prosodyctl --config "$cfg" "$@"; }
 
 seed() {
@@ -117,7 +128,7 @@ case ${1:-} in
     fi
     ;;
   down)
-    if running; then kill "$(cat "$dev/prosody.pid")"; echo "Stopped."; else echo "Not running."; fi
+    if running; then stop; echo "Stopped."; else echo "Not running."; fi
     ;;
   status)
     if running; then echo "Running (pid $(cat "$dev/prosody.pid"))."; else echo "Not running."; exit 1; fi
@@ -126,7 +137,7 @@ case ${1:-} in
     exec tail -f "$dev/prosody.log" "$dev/prosody.err"
     ;;
   reset)
-    if running; then kill "$(cat "$dev/prosody.pid")"; fi
+    if running; then stop; fi
     rm -rf "$dev"
     echo "Deleted .dev/."
     ;;

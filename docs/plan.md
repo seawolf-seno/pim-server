@@ -163,6 +163,11 @@ already on the server, so the web page gets them with no extra work.
 6. [ ] School server: the page at the school's own address with a public certificate,
        once the server's home is decided.
 
+Known gap (2026-12-14): Converse 14 shows a contact's away icon but not their status text,
+so a web student sees classmates away without "In Biology · Block 2", and their own status
+line can say "I am online" while the server shows them away to everyone else. The server's
+rule holds either way; the pim plugin should show both.
+
 Not yet: rooms joined automatically (today a student opens them from "Query server" in
 the group chats menu; the server could publish each student's rooms as bookmarks), the AIM look (Converse.js has its own themes; a pim theme can come later), sounds,
 and sign-in by certificate (a browser can't use the laptop's TPM key the same way; students

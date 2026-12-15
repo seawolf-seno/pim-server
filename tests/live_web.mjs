@@ -5,7 +5,7 @@
 //   node tests/live_web.mjs
 //
 // Two students sign in from their own browser profiles, see their buddy lists
-// (with a classmate away "In Biology"), and send each other a message. Chromium
+// (with a classmate away during Biology), and send each other a message. Chromium
 // trusts only the dev certificate (by its public key) and maps pim.test to
 // 127.0.0.1, so nothing on this computer changes.
 
@@ -148,8 +148,11 @@ async function run(cdp) {
   await waitFor(riley, has("Biology") + " && " + has("Robotics Club"), "the buddy list");
   pass("a student signs in with their login only and sees their class groups");
 
-  await waitFor(riley, has("In Biology · Block 2"), "Rowan's status");
-  pass("class time shows the student away in Biology");
+  // What classmates see: Jules (also in Biology) is away in Rowan's list. Not
+  // Rowan's own status line: Converse sets that from its own presence and races
+  // the server's reflection, and Converse 14 shows no contact's status text.
+  await waitFor(riley, `document.querySelector('li.current-xmpp-contact[data-status=away] a[data-jid="jmarchetti29@pim.test"]')`, "Jules away in Rowan's list");
+  pass("class time shows a classmate away");
 
   await waitFor(jordan, has("Rowan Teague"), "Jules's buddy list");
   await openChat(riley, "Jules Marchetti");
