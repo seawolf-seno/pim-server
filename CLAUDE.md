@@ -91,5 +91,7 @@ Siblings: `../pacos`, `../omalocker`, `../omamastery`, `../omaclass`.
   fresh server. Found: Converse 14 shows contacts' away icon but **not their status text**
   ("In Biology · Block 2"), and a student's own line can say "I am online" while others see
   them away. To fix in the pim plugin (step 3).
+- 2026-12-14: `make ubuntu-check` passes again (seno ran it); `web-client` merged into main
+  (fast-forward) and both pushed. Still only on the dev server and in a container.
 - Next: run the install on seno's Ubuntu test server (test subnet); try the web client from a Mac; set-your-away-message command in pim; then
   `mod_pim_policy` (1:1 rules).
