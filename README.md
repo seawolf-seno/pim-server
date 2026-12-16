@@ -68,6 +68,12 @@ next: "Web client" in [docs/plan.md](docs/plan.md).
 `server/web/converse.lock`, refused unless its sha512 matches) and serves it at
 **https://pim.test:5281/chat/**. Sign in as `rteague29`, password `pim-dev`.
 
+pim's own plugin, `server/web/pim.js`, adds: classmates' status text ("In Biology ·
+Block 2"), "Others see you as away: ..." under your own status, and **Stuck?** for the
+struggle wall (one box per class; students only). The page loads it with an integrity
+hash, so the browser refuses any other copy: after changing `pim.js`, run
+`bin/pim-web pin` (`pim-web fetch` refuses an unpinned plugin).
+
 A browser on another computer needs two things, both for the dev server only:
 
 1. `pim.test` pointing at the server: add `192.168.1.20 pim.test rooms.pim.test` to

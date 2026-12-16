@@ -163,10 +163,14 @@ already on the server, so the web page gets them with no extra work.
 6. [ ] School server: the page at the school's own address with a public certificate,
        once the server's home is decided.
 
-Known gap (2026-12-14): Converse 14 shows a contact's away icon but not their status text,
-so a web student sees classmates away without "In Biology · Block 2", and their own status
-line can say "I am online" while the server shows them away to everyone else. The server's
-rule holds either way; the pim plugin should show both.
+Status text (fixed 2026-12-15 in `server/web/pim.js`): Converse 14 shows a contact's away
+icon but not their status text, and never learns its own rewritten presence (Prosody
+doesn't send a presence back to the session that sent it, though RFC 6121 4.2.2 asks it
+to). `mod_pim_classtime` now sends the rewritten presence back to the session, and the
+plugin shows classmates' status text and "Others see you as away: In Biology · Block 2".
+The page also sets `synchronize_availability: false`: otherwise a student signed in twice
+would copy one device's "In Biology" into the other as their own status, and keep it after
+the bell.
 
 Not yet: rooms joined automatically (today a student opens them from "Query server" in
 the group chats menu; the server could publish each student's rooms as bookmarks), the AIM look (Converse.js has its own themes; a pim theme can come later), sounds,
@@ -186,7 +190,16 @@ it's our own component.
        wall with `<struggle class at>`, a receipt to the student, disco#items lists the
        student's own classes. Dev config and the Ubuntu install (`--struggles-archive`).
        `tests/live_struggles.py`: 9 checks, with each archive setting.
-2. [ ] "Stuck?" button in the web client (a pim Converse plugin in `server/web/`).
+2. [x] "Stuck?" in the web client (`server/web/pim.js`, loaded with an integrity hash;
+       `bin/pim-web pin`): under the student's own status, students only (from the wall's
+       class list), one box per class with "Your teacher won't see your name. For anything
+       serious, message your teacher or counselor directly.", "Sent anonymously." on the
+       server's receipt or the server's refusal text, nothing posted shown again, posts not
+       copied to the student's other devices (carbons), the dialog removed on close.
+       `make live-web` 16 checks (8 new), including the teacher's browser receiving the
+       post with no login in the raw websocket frames. A teacher on the web page reads
+       posts under Announcements ("struggles.pim.test", read-only: Converse treats a
+       server address as headlines); OmaMastery gets them through step 3.
 3. [ ] Getting posts into OmaMastery on the teacher's computer (a bridge here; later pim).
 
 An offline teacher finds posts in their archive (MAM): there is no offline queue here

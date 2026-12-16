@@ -50,6 +50,16 @@ local function apply(stanza, o)
 	return stanza;
 end
 
+-- Tell the session itself what everyone else now sees. RFC 6121 4.2.2 asks the
+-- server to send a presence to all the user's resources, including the one that
+-- sent it; Prosody skips that one, so without this a client never learns that
+-- the server shows it away. pim's web page shows "Others see you as away: ...".
+local function reflect(session, stanza)
+	local p = st.clone(stanza);
+	p.attr.from, p.attr.to = session.full_jid, session.full_jid;
+	session.send(p);
+end
+
 -- A client's own broadcast presence (no "to") arrives as pre-presence/bare
 -- with to_self set, before mod_presence sends it to the buddy list.
 module:hook("pre-presence/bare", function(event)
@@ -60,7 +70,10 @@ module:hook("pre-presence/bare", function(event)
 	origin.pim_presence = st.clone(stanza);
 	local o, key = override_for(origin.username);
 	origin.pim_applied = key;
-	if o then apply(stanza, o); end
+	if o then
+		apply(stanza, o);
+		reflect(origin, stanza);
+	end
 end, 10);
 
 -- Re-send each session's presence when its override changes (a period starts
@@ -80,6 +93,8 @@ local function refresh(only_username)
 						local ok, err = pcall(prosody.core_post_stanza, session, p, true);
 						session.pim_reposting = nil;
 						if not ok then module:log("warn", "Couldn't refresh a presence: %s", err); end
+						-- Also when the override ends: the session's own presence again.
+						reflect(session, p);
 					end
 				end
 			end

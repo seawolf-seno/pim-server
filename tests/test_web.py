@@ -137,6 +137,42 @@ class Fetch(unittest.TestCase):
             web.load_lock(path)
 
 
+class Pin(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.web = Path(self.tmp.name) / "web"
+        self.out = Path(self.tmp.name) / "out"
+        self.web.mkdir()
+        self.out.mkdir()
+        (self.web / "index.html").write_text(
+            '<script type="module" src="pim.js" integrity="sha384-old"></script> "@DOMAIN@"')
+        (self.web / "pim.js").write_text("// plugin v1")
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_pin_then_the_page_and_plugin_are_written(self):
+        value = web.pin(self.web)
+        self.assertEqual(value, web.integrity(b"// plugin v1"))
+        web.write_page(self.out, "pim.test", self.web)
+        self.assertEqual((self.out / "pim.js").read_text(), "// plugin v1")
+        self.assertIn(value, (self.out / "index.html").read_text())
+
+    def test_a_changed_plugin_is_refused_until_pinned_again(self):
+        web.pin(self.web)
+        (self.web / "pim.js").write_text("// plugin v2")
+        with self.assertRaisesRegex(web.WebError, "pim-web pin"):
+            web.write_page(self.out, "pim.test", self.web)
+        self.assertFalse((self.out / "pim.js").exists())
+
+    def test_committed_page_matches_the_committed_plugin(self):
+        page = (web.WEB / "index.html").read_text()
+        m = web.PIN_RE.search(page)
+        self.assertIsNotNone(m)
+        self.assertEqual(m.group(2), web.integrity((web.WEB / "pim.js").read_bytes()),
+                         "run bin/pim-web pin")
+
+
 class Lock(unittest.TestCase):
     def test_committed_lock_is_valid(self):
         lock = web.load_lock(web.WEB / "converse.lock")
@@ -153,9 +189,21 @@ class Page(unittest.TestCase):
         for setting in ('allow_registration: false', 'allow_contact_requests: false',
                         'allow_contact_removal: false', 'allow_muc_invitations: false',
                         '"converse-omemo"', 'persistent_store: "sessionStorage"',
-                        'clear_cache_on_logout: true', 'locked_domain: domain'):
+                        'clear_cache_on_logout: true', 'locked_domain: domain',
+                        'synchronize_availability: false', 'whitelisted_plugins: ["pim"]'):
             with self.subTest(setting=setting):
                 self.assertIn(setting, page)
+
+
+    def test_plugin_loads_nothing_and_says_the_notice(self):
+        plugin = (web.WEB / "pim.js").read_text()
+        # XMPP namespaces are http:// names, not addresses; look for ways of loading.
+        for loader in ("https://", "import(", "import ", "fetch(", "XMLHttpRequest", "WebSocket",
+                       ".src", "src=", "href"):
+            with self.subTest(loader=loader):
+                self.assertNotIn(loader, plugin)
+        self.assertIn("Your teacher won't see your name. For anything serious, message your "
+                      "teacher or counselor directly.", plugin)
 
 
 if __name__ == "__main__":

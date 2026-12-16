@@ -2,12 +2,17 @@
 """pim-web: put pim's web client (Converse.js) where Prosody serves it.
 
     pim-web fetch --out DIR --domain pim.test
+    pim-web pin
 
-Downloads the Converse.js release named in server/web/converse.lock, refuses it
-unless its sha512 matches, and writes into DIR:
+fetch downloads the Converse.js release named in server/web/converse.lock,
+refuses it unless its sha512 matches, and writes into DIR:
   index.html    server/web/index.html with the school's domain filled in
+  pim.js        pim's Converse plugin, only if it matches the hash in index.html
   dist/         the release's dist/ files only
   VERSION       the release in dist/, so a second run skips the download
+
+pin writes server/web/pim.js's hash into index.html (its integrity attribute,
+so the browser refuses any other copy). Run it after changing pim.js.
 
 Called by bin/pim-dev; a school server runs it the same way.
 """
@@ -89,10 +94,34 @@ def unpack_dist(data, dest):
         tar.extractall(dest, members=members, filter="data")
 
 
-def write_page(out, domain):
-    page = (WEB / "index.html").read_text()
+PIN_RE = re.compile(r'(src="pim\.js" integrity=")([^"]*)(")')
+
+
+def integrity(data):
+    return "sha384-" + base64.b64encode(hashlib.sha384(data).digest()).decode()
+
+
+def pin(web=WEB):
+    """Write pim.js's hash into index.html; return it."""
+    page_path = web / "index.html"
+    page = page_path.read_text()
+    if not PIN_RE.search(page):
+        raise WebError("server/web/index.html doesn't load pim.js with an integrity attribute")
+    value = integrity((web / "pim.js").read_bytes())
+    page_path.write_text(PIN_RE.sub(lambda m: m.group(1) + value + m.group(3), page))
+    return value
+
+
+def write_page(out, domain, web=WEB):
+    page = (web / "index.html").read_text()
     if "@DOMAIN@" not in page:
         raise WebError("server/web/index.html has no @DOMAIN@ to fill in")
+    plugin = (web / "pim.js").read_bytes()
+    m = PIN_RE.search(page)
+    if not m or m.group(2) != integrity(plugin):
+        raise WebError("server/web/pim.js doesn't match the hash in index.html "
+                       "(after changing it, run bin/pim-web pin)")
+    (out / "pim.js").write_bytes(plugin)
     (out / "index.html").write_text(page.replace("@DOMAIN@", domain))
 
 
@@ -123,7 +152,15 @@ def main(argv=None):
     f = sub.add_parser("fetch", help="download, check and unpack the web client")
     f.add_argument("--out", required=True, type=Path)
     f.add_argument("--domain", required=True)
+    sub.add_parser("pin", help="write pim.js's hash into index.html")
     args = p.parse_args(argv)
+    if args.cmd == "pin":
+        try:
+            print(f"pim.js: {pin()}")
+        except (WebError, OSError) as e:
+            print(f"pim-web: {e}", file=sys.stderr)
+            return 1
+        return 0
     try:
         version = fetch(args.out, args.domain)
     except (WebError, OSError, tarfile.TarError) as e:

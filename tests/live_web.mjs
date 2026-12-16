@@ -5,7 +5,9 @@
 //   node tests/live_web.mjs
 //
 // Two students sign in from their own browser profiles, see their buddy lists
-// (with a classmate away during Biology), and send each other a message. Chromium
+// (with a classmate away during Biology), and send each other a message. A student
+// posts to the struggle wall with "Stuck?", and the teacher's browser receives it
+// with no login in it (checked in the raw websocket frames). Chromium
 // trusts only the dev certificate (by its public key) and maps pim.test to
 // 127.0.0.1, so nothing on this computer changes.
 
@@ -53,8 +55,10 @@ class CDP {
     this.ws = new WebSocket(url);
     this.id = 0;
     this.pending = new Map();
+    this.listeners = [];
     this.ws.onmessage = (e) => {
       const msg = JSON.parse(e.data);
+      if (msg.method) for (const l of this.listeners) l(msg);
       const p = this.pending.get(msg.id);
       if (!p) return;
       this.pending.delete(msg.id);
@@ -81,7 +85,17 @@ async function openTab(cdp) {
     if (r.exceptionDetails) throw new Error(r.exceptionDetails.text);
     return r.result.value;
   };
-  return { evaluate };
+  // The raw XMPP this tab receives over its websocket.
+  const frames = [];
+  const recordFrames = async () => {
+    cdp.listeners.push((m) => {
+      if (m.sessionId === sessionId && m.method === "Network.webSocketFrameReceived") {
+        frames.push(m.params.response.payloadData);
+      }
+    });
+    await cdp.send("Network.enable", {}, sessionId);
+  };
+  return { evaluate, frames, recordFrames };
 }
 
 // Poll an expression in the page until it is truthy.
@@ -118,7 +132,15 @@ function pass(name) {
   console.log(`ok ${checks.length} ${name}`);
 }
 
+// Reload the struggle wall so its hourly limit starts from zero (as
+// tests/live_struggles.py does); each run posts once.
+function reloadWall() {
+  execFileSync("prosodyctl", ["--config", join(root, ".dev", "prosody.cfg.lua"), "shell",
+    "module:reload('pim_struggles', 'struggles.pim.test')"], { stdio: "ignore" });
+}
+
 async function main() {
+  reloadWall();
   mkdirSync(join(root, "build"), { recursive: true });
   const profile = mkdtempSync(join(root, "build", "oma-web-chrome-"));
   let chrome;
@@ -139,12 +161,16 @@ async function main() {
 async function run(cdp) {
   const riley = await openTab(cdp);
   const jordan = await openTab(cdp);
+  const okafor = await openTab(cdp);
+  await okafor.recordFrames();
 
   await waitFor(riley, "document.title === 'pim'", "the page");
   pass("page loads over HTTPS with the dev certificate");
 
   await signIn(riley, "rteague29");
   await signIn(jordan, "jmarchetti29");
+  await waitFor(okafor, "document.querySelector('input[name=password]')", "the teacher's sign-in form");
+  await signIn(okafor, "okafor");
   await waitFor(riley, has("Biology") + " && " + has("Robotics Club"), "the buddy list");
   pass("a student signs in with their login only and sees their class groups");
 
@@ -175,6 +201,14 @@ async function run(cdp) {
   if (!hidden) throw new Error("OMEMO, add-contact or registration controls are showing");
   pass("no encryption toggle, contact requests or registration");
 
+  await waitFor(riley, `document.querySelector('a[data-jid="jmarchetti29@pim.test"] .pim-status-msg')?.textContent === "In Biology · Block 2"`, "Jules's status text");
+  pass("a classmate's status text shows under their name: In Biology · Block 2");
+
+  await waitFor(riley, `document.getElementById('pim-shown')?.textContent === "Others see you as away: In Biology · Block 2"`, "Rowan's own line");
+  pass("the student sees what others see: away, In Biology · Block 2");
+
+  await stuck(riley, okafor);
+
   const holds = () => riley.evaluate(`(${stored})(${JSON.stringify(note)})`);
   if (!(await holds())) fail("the chat isn't in the tab's storage, so the sign-out check would prove nothing");
   if (await riley.evaluate("indexedDB.databases().then((d) => d.length)")) fail("chats went to IndexedDB, not the tab's session storage");
@@ -182,6 +216,68 @@ async function run(cdp) {
   await waitFor(riley, "document.querySelector('input[name=password]')", "the sign-in form after signing out");
   await waitFor(riley, `(async () => !(await (${stored})(${JSON.stringify(note)})))()`, "the chat to be cleared");
   pass("chats stay in the tab only, and signing out clears them");
+}
+
+// The struggle wall from the web page: Rowan posts, Mr. Okafor receives it with
+// no login, and nothing of it stays on Rowan's page.
+async function stuck(riley, okafor) {
+  await waitFor(riley, "document.getElementById('pim-stuck')", "the Stuck? button");
+  await waitFor(okafor, has("Rowan Teague"), "the teacher's buddy list");
+  await new Promise((r) => setTimeout(r, 2000)); // time for a button that shouldn't come
+  if (await okafor.evaluate("!!document.getElementById('pim-stuck')")) fail("the teacher has a Stuck? button");
+  pass("students get a Stuck? button; the teacher doesn't");
+
+  await riley.evaluate("document.getElementById('pim-stuck').click()");
+  const dialog = "document.getElementById('pim-stuck-dialog')";
+  await waitFor(riley, `${dialog}?.open`, "the Stuck? dialog");
+  const shown = await riley.evaluate(`(() => {
+    const d = ${dialog};
+    return { classes: [...d.querySelectorAll('section')].map((s) => s.dataset.class + '=' + s.querySelector('label').textContent),
+             notice: d.querySelector('.pim-notice').textContent, text: d.innerText };
+  })()`);
+  if (shown.classes.join() !== "biology=Biology,english-10=English 10") fail(`dialog classes: ${shown.classes}`);
+  if (shown.notice !== "Your teacher won't see your name. For anything serious, message your teacher or counselor directly.") {
+    fail(`notice: ${shown.notice}`);
+  }
+  const expected = ["Stuck?", shown.notice, "Biology", "Send", "English 10", "Send", "Close"].join("|");
+  const lines = shown.text.split("\n").map((l) => l.trim()).filter(Boolean).join("|");
+  if (lines !== expected) fail(`the dialog shows more than its boxes: ${lines}`);
+  pass("Stuck? opens one box per class with the notice, and nothing else");
+
+  const post = `Stuck on osmosis ${Date.now() % 100000}`;
+  await riley.evaluate(`(() => {
+    const box = document.querySelector('#pim-stuck-dialog section[data-class=biology] textarea');
+    box.value = ${JSON.stringify(post)};
+    document.querySelector('#pim-stuck-dialog section[data-class=biology] button').click();
+  })()`);
+  await waitFor(riley, `document.querySelector('#pim-stuck-dialog section[data-class=biology] .pim-result').textContent === 'Sent anonymously.'`, "Sent anonymously");
+  if (await riley.evaluate(`document.querySelector('#pim-stuck-dialog section[data-class=biology] textarea').value`)) fail("the box kept the post");
+  pass("the student sends a post and sees \"Sent anonymously.\"");
+
+  const frame = () => okafor.frames.find((f) => f.includes(post));
+  const end = Date.now() + timeoutMs;
+  while (!frame() && Date.now() < end) await new Promise((r) => setTimeout(r, 200));
+  const raw = frame();
+  if (!raw) fail("the teacher's browser never received the post");
+  if (!/from=["']struggles\.pim\.test["']/.test(raw) || !/class=["']biology["']/.test(raw)) fail(`unexpected stanza: ${raw}`);
+  const leaks = ["rteague29", "Rowan", "Teague"].filter((s) => raw.includes(s));
+  if (leaks.length) fail(`the teacher's copy gives away: ${leaks}`);
+  pass("the teacher's browser receives it from the wall, with no login or name in it");
+
+  // Converse lists messages from a server address under Announcements, read-only.
+  const wallItem = `[...document.querySelectorAll('a')].find((a) => a.innerText.trim() === 'struggles.pim.test')`;
+  await waitFor(okafor, wallItem, "the wall under Announcements");
+  await okafor.evaluate(`${wallItem}.click()`);
+  await waitFor(okafor, has(post), "the post on the teacher's page");
+  if (await okafor.evaluate("!!document.querySelector('converse-headlines-chatbox textarea')")) fail("the teacher can reply to the wall");
+  pass("the teacher reads it on the web page under Announcements, with no reply box");
+
+  await riley.evaluate(`${dialog}.querySelector('.pim-close').click()`);
+  await waitFor(riley, `!${dialog}`, "the dialog to go");
+  await new Promise((r) => setTimeout(r, 1000));
+  if (await riley.evaluate(has(post))) fail("the post shows on the student's page after closing");
+  if (await riley.evaluate(`!!document.querySelector('[data-jid="struggles.pim.test"]')`)) fail("a chat with the wall opened");
+  pass("closing leaves nothing of the post on the student's page");
 }
 
 // Open "Query server" in the group chats menu and return the room names it lists.

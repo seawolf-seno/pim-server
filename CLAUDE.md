@@ -108,5 +108,19 @@ Siblings: `../pacos`, `../omalocker`, `../omamastery`, `../omaclass`.
   `pim-seed build --domain` now overrides it; the check now looks for a classmate on the
   server's domain. `struggle-wall` merged into main. Still dev server and container only,
   fictional accounts.
+- 2026-12-15: "Stuck?" and status text in the web client (branch `web-stuck`):
+  `server/web/pim.js`, a Converse plugin loaded with an integrity hash (`bin/pim-web pin`;
+  fetch refuses a mismatch). `mod_pim_classtime` now sends a rewritten presence back to the
+  session that sent it (RFC 6121 4.2.2; Prosody skips it), so the page shows "Others see
+  you as away: In Biology · Block 2"; classmates' status text shows too. The page sets
+  `synchronize_availability: false`. `make live-web` 16 checks pass in headless Chromium on
+  the dev server, fictional accounts only; seen by hand: the limit message on the 6th post
+  and the status lines clearing at the bell. Not yet on a phone, Mac or the test server.
+  Gotchas: Converse's root has z-index 1031, so a fixed button outside it is hidden (ours
+  sits under the profile instead); Converse's `synchronize_availability` defaults to true
+  and would have copied the server's class status into a second device's own status;
+  Converse lists messages from a server address (the wall) under Announcements, read-only,
+  so a teacher on the web can read posts there; websocket frames use single-quoted
+  attributes.
 - Next: run the install on seno's Ubuntu test server (test subnet); try the web client from a Mac; set-your-away-message command in pim; then
   `mod_pim_policy` (1:1 rules).
