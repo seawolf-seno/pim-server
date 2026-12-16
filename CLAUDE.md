@@ -137,5 +137,7 @@ Siblings: `../pacos`, `../omalocker`, `../omamastery`, `../omaclass`.
   presence means no live messages, so the bridge polls MAM; OmaMastery's `add` doesn't
   dedupe; the wall's 5-an-hour limit makes back-to-back live runs fail unless the module is
   reloaded first.
+- 2026-12-15: `make ubuntu-check` passes with the bridge's unit tests in `make test` (seno
+  ran it); `struggles-bridge` merged into main.
 - Next: run the install on seno's Ubuntu test server (test subnet); try the web client from a Mac; set-your-away-message command in pim; then
   `mod_pim_policy` (1:1 rules).
