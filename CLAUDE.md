@@ -122,5 +122,8 @@ Siblings: `../pacos`, `../omalocker`, `../omamastery`, `../omaclass`.
   Converse lists messages from a server address (the wall) under Announcements, read-only,
   so a teacher on the web can read posts there; websocket frames use single-quoted
   attributes.
+- 2026-12-15: `make ubuntu-check` passes with the web plugin (seno ran it as
+  `sudo make ubuntu-check`: one fingerprint prompt; `sudo -v && make ... DOCKER="sudo docker"`
+  fails because the inner sudo has no terminal). `web-stuck` merged into main.
 - Next: run the install on seno's Ubuntu test server (test subnet); try the web client from a Mac; set-your-away-message command in pim; then
   `mod_pim_policy` (1:1 rules).
