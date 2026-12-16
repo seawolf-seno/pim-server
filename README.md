@@ -15,6 +15,8 @@ rooms. It's [Prosody](https://prosody.im) (XMPP) plus a few school modules.
 - **Struggle wall:** a student posts what they're stuck on to `struggles.<domain>`; the
   class's teacher gets it with no sender (for OmaMastery's Struggles tab). Students of
   the class only, 5 posts per class per hour (`server/modules/mod_pim_struggles.lua`).
+- **Into OmaMastery:** `bin/pim-struggles-bridge` runs on the teacher's computer as a
+  systemd user service and adds each post to OmaMastery's Struggles tab (see below).
 - **Policy:** rooms plus logged 1:1, see [docs/policy.md](docs/policy.md) (draft).
 - **Plan:** [docs/plan.md](docs/plan.md).
 
@@ -91,6 +93,22 @@ sudo ufw allow from 192.168.0.0/16 to any port 5281 proto tcp
 The school server will have a real name and a public certificate, so students won't need
 either step.
 
+## Struggle wall into OmaMastery (teacher's computer)
+
+Until the pim app does it (`docs/pim-client-struggles.md`), a small service on the
+teacher's computer hands each post to OmaMastery. Standard library Python only:
+
+```sh
+bin/pim-struggles-bridge setup --domain chat.example.internal --login okafor \
+    --ca /path/to/server.crt          # asks for the teacher's pim password
+systemctl --user daemon-reload && systemctl --user enable --now pim-struggles-bridge
+journalctl --user -u pim-struggles-bridge   # counts and class ids only
+```
+
+OmaMastery finds the class by folder name or by `pim = "CLASS-ID"` in its `class.toml`
+(the class ids are in the school file). A post for a class it doesn't have yet is held
+and added once it does.
+
 ## The school file and schedule
 
 ```sh
@@ -108,7 +126,8 @@ unless `--real`, and refuses `--real` inside a git repository. It prints counts,
 make test   # pim-seed (Python), class schedule, room and struggle-wall rules (Lua 5.4)
 ```
 
-`tests/live_classtime.py`, `tests/live_rooms.py` and `tests/live_struggles.py` sign in
+`tests/live_classtime.py`, `tests/live_rooms.py`, `tests/live_struggles.py` and
+`tests/live_bridge.py` (needs `omamastery`; uses a throwaway OMAMASTERY_HOME) sign in
 fictional students and teachers against the dev server (pinned as above, freshly started)
 and check buddy-list groups, away in class, class chat, the rooms' rules and the struggle
 wall (run `live_struggles.py` once per `PIM_STRUGGLES_ARCHIVE` setting). They need `slixmpp` (see the

@@ -200,7 +200,19 @@ it's our own component.
        post with no login in the raw websocket frames. A teacher on the web page reads
        posts under Announcements ("struggles.pim.test", read-only: Converse treats a
        server address as headlines); OmaMastery gets them through step 3.
-3. [ ] Getting posts into OmaMastery on the teacher's computer (a bridge here; later pim).
+3. [x] Into OmaMastery on the teacher's computer: `bin/pim-struggles-bridge` (standard
+       library Python, since Arch packages no slixmpp), a systemd user service signed in
+       as the teacher. It never sends presence; once a minute it asks the teacher's
+       archive for new posts from the wall and runs `omamastery struggles CLASS-ID
+       --add - --at TIME` with the text on stdin. It remembers its place (no duplicates),
+       holds posts for a class OmaMastery lacks and retries them, and waits when
+       omamastery isn't installed. `tests/test_bridge.py` (14) and `tests/live_bridge.py`
+       (7 checks, dev server, a throwaway OMAMASTERY_HOME, a transient systemd user
+       unit). What the pim app should do later: `docs/pim-client-struggles.md`.
+
+Posts reach OmaMastery only while they are in the teacher's archive: if the bridge is
+off longer than the archive keeps messages (dev and test: 1 week), older posts are lost.
+Retention is leadership's (below).
 
 An offline teacher finds posts in their archive (MAM): there is no offline queue here
 (mod_offline is off), so whatever takes posts into OmaMastery must read the archive.
@@ -229,6 +241,11 @@ Not ours to pick. The server is built so any answer works; each changes only wha
 5. **Class rooms outside class time**: open to students (today's default) or teacher-only
    (`pim_classroom_outside_class`), and quiet hours.
 6. **Approving the policy and consent**, the gate for any real student.
+7. **AI on real classes' struggle posts.** OmaMastery's morning summary uses an AI agent
+   only for sample classes until `struggles_ai_real_classes = true` in the school-wide
+   `/etc/omamastery/connect.toml` (posts that may be about safety never go to AI). Changes:
+   whether students' words, without names, reach an AI agent; what students and families
+   are told. pim and the bridge use no AI either way.
 
 ## Open decisions (seno and IT)
 

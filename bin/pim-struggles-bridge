@@ -1,0 +1,529 @@
+#!/usr/bin/env python3
+"""pim-struggles-bridge: struggle-wall posts from pim into OmaMastery, on the teacher's computer.
+
+    pim-struggles-bridge setup --domain pim.test --login okafor [--server ADDRESS] [--ca CERT]
+    pim-struggles-bridge run     # what the systemd user service runs
+    pim-struggles-bridge once    # one pass, then exit (0: nothing left to do)
+
+Signs in as the teacher and, once a minute, asks the teacher's own message
+archive (MAM) for anything new from struggles.<domain> (mod_pim_struggles). Each
+post goes to OmaMastery as
+
+    omamastery struggles CLASS-ID --add - --at TIME
+
+with the text on stdin, so it never shows in a process list. It remembers the
+archive id of the last post it handed over, so nothing goes in twice, and posts
+that came while it was off are picked up (as long as the server's archive keeps
+them; docs/plan.md). It never sends presence: the teacher doesn't show online
+because of it, and the server doesn't send it live messages.
+
+If OmaMastery has no class for a post yet (no folder with that name, and no
+`pim = "CLASS-ID"` in a class.toml), the post is held in the state file
+(owner-only) and tried again each minute. If omamastery isn't installed, it
+stops and tries later; the posts wait in the server's archive.
+
+Logs counts and class ids only: never a post's text, never a student.
+Standard library only (Arch has no slixmpp package).
+
+Files (XDG): ~/.config/pim/struggles-bridge.toml, the password file it names
+(owner-only), ~/.local/state/pim/struggles-bridge.json, and the user unit
+~/.config/systemd/user/pim-struggles-bridge.service.
+"""
+
+import argparse
+import base64
+import getpass
+import hashlib
+import hmac
+import json
+import os
+import re
+import secrets
+import socket
+import ssl
+import subprocess
+import sys
+import time
+import tomllib
+import xml.etree.ElementTree as ET
+from pathlib import Path
+from xml.sax.saxutils import escape, quoteattr
+
+NS_STREAM = "http://etherx.jabber.org/streams"
+NS_TLS = "urn:ietf:params:xml:ns:xmpp-tls"
+NS_SASL = "urn:ietf:params:xml:ns:xmpp-sasl"
+NS_BIND = "urn:ietf:params:xml:ns:xmpp-bind"
+NS_MAM = "urn:xmpp:mam:2"
+NS_FORWARD = "urn:xmpp:forward:0"
+NS_DELAY = "urn:xmpp:delay"
+NS_RSM = "http://jabber.org/protocol/rsm"
+NS_STRUGGLE = "urn:pacos:pim:struggle"
+
+CLASS_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
+LOGIN_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{0,63}$")
+DOMAIN_RE = re.compile(r"^[a-z0-9]([a-z0-9-]{0,62}\.)+[a-z]{2,63}$")
+PAGE = 50
+TIMEOUT = 30
+
+
+class BridgeError(Exception):
+    pass
+
+
+def log(msg):
+    print(f"pim-struggles-bridge: {msg}", flush=True)
+
+
+# --- Files -------------------------------------------------------------------
+
+def xdg(var, fallback):
+    return Path(os.environ.get(var) or Path.home() / fallback)
+
+
+def default_config():
+    return xdg("XDG_CONFIG_HOME", ".config") / "pim" / "struggles-bridge.toml"
+
+
+def default_state():
+    return xdg("XDG_STATE_HOME", ".local/state") / "pim" / "struggles-bridge.json"
+
+
+def write_private(path, text):
+    """Write a file only its owner can read, replacing it whole."""
+    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    tmp = path.with_name(path.name + ".new")
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        f.write(text)
+    os.replace(tmp, path)
+
+
+def load_config(path):
+    try:
+        with open(path, "rb") as f:
+            cfg = tomllib.load(f)
+    except (OSError, tomllib.TOMLDecodeError) as e:
+        raise BridgeError(f"can't read {path}: {e} (run setup first)") from e
+    for key in ("domain", "login", "password_file"):
+        if not isinstance(cfg.get(key), str) or not cfg[key]:
+            raise BridgeError(f"{path} needs {key}")
+    if not DOMAIN_RE.match(cfg["domain"]):
+        raise BridgeError(f"{path}: not a domain: {cfg['domain']!r}")
+    if not LOGIN_RE.match(cfg["login"]):
+        raise BridgeError(f"{path}: not a login: {cfg['login']!r}")
+    cfg.setdefault("server", cfg["domain"])
+    cfg.setdefault("port", 5222)
+    cfg.setdefault("ca", "")
+    cfg.setdefault("omamastery", "omamastery")
+    cfg.setdefault("interval", 60)
+    if not isinstance(cfg["interval"], int) or cfg["interval"] < 10:
+        raise BridgeError(f"{path}: interval must be at least 10 seconds")
+    return cfg
+
+
+def read_password(path):
+    path = Path(path).expanduser()
+    try:
+        st = path.stat()
+    except OSError as e:
+        raise BridgeError(f"no password file {path}") from e
+    if st.st_mode & 0o077 or st.st_uid != os.getuid():
+        raise BridgeError(f"{path} must be yours and readable only by you (chmod 600)")
+    return path.read_text(encoding="utf-8").strip()
+
+
+def load_state(path):
+    try:
+        data = json.loads(Path(path).read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return {"after": None, "after_time": None, "held": []}
+    except (OSError, ValueError) as e:
+        raise BridgeError(f"can't read {path}: {e}") from e
+    data.setdefault("after", None)
+    data.setdefault("after_time", None)
+    data.setdefault("held", [])
+    return data
+
+
+def save_state(path, state):
+    write_private(Path(path), json.dumps(state, indent=1) + "\n")
+
+
+# --- Posts ---------------------------------------------------------------------
+
+def post_from_result(message, wall):
+    """A MAM result <message> -> (archive id, stamp, post or None).
+
+    post is {"class", "at", "text"} for a struggle-wall post from wall.
+    """
+    result = message.find(f"{{{NS_MAM}}}result")
+    if result is None:
+        return None
+    forwarded = result.find(f"{{{NS_FORWARD}}}forwarded")
+    inner = forwarded.find("{jabber:client}message") if forwarded is not None else None
+    delay = forwarded.find(f"{{{NS_DELAY}}}delay") if forwarded is not None else None
+    stamp = delay.get("stamp") if delay is not None else None
+    post = None
+    if inner is not None and inner.get("from") == wall and inner.get("type") != "error":
+        tag = inner.find(f"{{{NS_STRUGGLE}}}struggle")
+        body = inner.findtext("{jabber:client}body")
+        if tag is not None and body and CLASS_RE.match(tag.get("class") or ""):
+            post = {"class": tag.get("class"), "at": tag.get("at") or stamp, "text": body}
+    return result.get("id"), stamp, post
+
+
+def deliver(post, omamastery, env=None):
+    """Hand a post to OmaMastery. True, False (it refused: hold it), or None
+    (omamastery isn't there: try again later)."""
+    cmd = [omamastery, "struggles", post["class"], "--add", "-"]
+    if post.get("at"):
+        cmd += ["--at", post["at"]]
+    try:
+        r = subprocess.run(cmd, input=post["text"], capture_output=True, text=True,
+                           timeout=120, env=env)
+    except FileNotFoundError:
+        return None
+    except subprocess.TimeoutExpired:
+        return False
+    return r.returncode == 0
+
+
+# --- A small XMPP client: STARTTLS, SCRAM-SHA-1, bind, IQ ------------------------
+
+def scram_client_final(password, client_first_bare, server_first, cbind=b"n,,"):
+    """RFC 5802: the client-final-message and the server signature to expect."""
+    attrs = dict(part.split("=", 1) for part in server_first.split(","))
+    salt, iterations, nonce = base64.b64decode(attrs["s"]), int(attrs["i"]), attrs["r"]
+    salted = hashlib.pbkdf2_hmac("sha1", password.encode(), salt, iterations)
+    client_key = hmac.digest(salted, b"Client Key", "sha1")
+    stored_key = hashlib.sha1(client_key).digest()
+    without_proof = f"c={base64.b64encode(cbind).decode()},r={nonce}"
+    auth_message = f"{client_first_bare},{server_first},{without_proof}".encode()
+    signature = hmac.digest(stored_key, auth_message, "sha1")
+    proof = bytes(a ^ b for a, b in zip(client_key, signature))
+    server_key = hmac.digest(salted, b"Server Key", "sha1")
+    server_signature = base64.b64encode(hmac.digest(server_key, auth_message, "sha1")).decode()
+    return f"{without_proof},p={base64.b64encode(proof).decode()}", server_signature
+
+
+class Client:
+    def __init__(self, server, port, domain, ca=""):
+        self.server, self.port, self.domain, self.ca = server, port, domain, ca
+        self.sock = None
+        self.ids = 0
+
+    # Stream plumbing
+    def _open(self):
+        self.parser = ET.XMLPullParser(events=("start", "end"))
+        self.depth = 0
+        self.pending = []
+        self._send(f"<?xml version='1.0'?><stream:stream to={quoteattr(self.domain)} version='1.0' "
+                   f"xmlns='jabber:client' xmlns:stream='{NS_STREAM}'>")
+
+    def _send(self, text):
+        self.sock.sendall(text.encode())
+
+    def _next(self):
+        """The next top-level element of the stream."""
+        while True:
+            if self.pending:
+                return self.pending.pop(0)
+            data = self.sock.recv(65536)
+            if not data:
+                raise BridgeError("the server closed the connection")
+            self.parser.feed(data)
+            for event, el in self.parser.read_events():
+                if event == "start":
+                    self.depth += 1
+                    if self.depth == 1:
+                        self.root = el
+                else:
+                    self.depth -= 1
+                    if self.depth == 1:
+                        if el.tag == f"{{{NS_STREAM}}}error":
+                            raise BridgeError(f"stream error: {[c.tag.split('}')[1] for c in el]}")
+                        self.pending.append(el)
+                        self.root.remove(el)  # a long session shouldn't keep them all
+                    elif self.depth == 0:
+                        raise BridgeError("the server ended the stream")
+
+    def _features(self):
+        el = self._next()
+        if el.tag != f"{{{NS_STREAM}}}features":
+            raise BridgeError(f"expected stream features, got {el.tag}")
+        return el
+
+    def connect(self, login, password):
+        raw = socket.create_connection((self.server, self.port), timeout=TIMEOUT)
+        self.sock = raw
+        self._open()
+        if self._features().find(f"{{{NS_TLS}}}starttls") is None:
+            raise BridgeError("the server doesn't offer STARTTLS")
+        self._send(f"<starttls xmlns='{NS_TLS}'/>")
+        if self._next().tag != f"{{{NS_TLS}}}proceed":
+            raise BridgeError("STARTTLS refused")
+        ctx = ssl.create_default_context(cafile=self.ca or None)
+        self.sock = ctx.wrap_socket(raw, server_hostname=self.domain)
+        self._open()
+        mechs = [m.text for m in self._features().iter(f"{{{NS_SASL}}}mechanism")]
+        if "SCRAM-SHA-1" not in mechs:
+            raise BridgeError(f"the server doesn't offer SCRAM-SHA-1 (offers {mechs})")
+        nonce = secrets.token_urlsafe(24)
+        first_bare = f"n={login},r={nonce}"
+        self._send(f"<auth xmlns='{NS_SASL}' mechanism='SCRAM-SHA-1'>"
+                   f"{base64.b64encode(('n,,' + first_bare).encode()).decode()}</auth>")
+        challenge = self._next()
+        if challenge.tag != f"{{{NS_SASL}}}challenge":
+            raise BridgeError("sign-in refused")
+        server_first = base64.b64decode(challenge.text or "").decode()
+        if not dict(p.split("=", 1) for p in server_first.split(","))["r"].startswith(nonce):
+            raise BridgeError("the server's sign-in answer doesn't match")
+        final, expected = scram_client_final(password, first_bare, server_first)
+        self._send(f"<response xmlns='{NS_SASL}'>{base64.b64encode(final.encode()).decode()}</response>")
+        done = self._next()
+        if done.tag != f"{{{NS_SASL}}}success":
+            raise BridgeError("sign-in refused (check the login and password file)")
+        verifier = dict(p.split("=", 1) for p in base64.b64decode(done.text or "").decode().split(","))
+        if not hmac.compare_digest(verifier.get("v", ""), expected):
+            raise BridgeError("the server couldn't prove it knows the password")
+        self._open()
+        self._features()
+        bound = self.iq("set", f"<bind xmlns='{NS_BIND}'><resource>struggles-bridge-"
+                        f"{secrets.token_hex(3)}</resource></bind>")
+        self.jid = bound.findtext(f".//{{{NS_BIND}}}jid")
+        self.sock.settimeout(TIMEOUT)
+
+    def iq(self, kind, payload, to=None, on_message=None):
+        """Send an IQ and wait for its answer; messages before it go to on_message."""
+        self.ids += 1
+        iq_id = f"b{self.ids}"
+        to_attr = f" to={quoteattr(to)}" if to else ""
+        self._send(f"<iq type='{kind}' id='{iq_id}'{to_attr}>{payload}</iq>")
+        while True:
+            el = self._next()
+            if el.tag == "{jabber:client}iq" and el.get("id") == iq_id:
+                if el.get("type") == "error":
+                    error = el.find("{jabber:client}error")
+                    cond = [c.tag.split("}")[1] for c in error] if error is not None else []
+                    raise IqError(cond[0] if cond else "error")
+                return el
+            if el.tag == "{jabber:client}message" and on_message:
+                on_message(el)
+
+    def close(self):
+        if self.sock:
+            try:
+                self._send("</stream:stream>")
+                self.sock.close()
+            except OSError:
+                pass
+            self.sock = None
+
+
+class IqError(BridgeError):
+    pass
+
+
+def mam_page(client, wall, after=None, start=None):
+    """One page of the account's archive with the wall: ([message], complete)."""
+    fields = [f"<field var='FORM_TYPE' type='hidden'><value>{NS_MAM}</value></field>",
+              f"<field var='with'><value>{escape(wall)}</value></field>"]
+    if start:
+        fields.append(f"<field var='start'><value>{escape(start)}</value></field>")
+    rsm = f"<max>{PAGE}</max>" + (f"<after>{escape(after)}</after>" if after else "")
+    messages = []
+    fin = client.iq("set", f"<query xmlns='{NS_MAM}'><x xmlns='jabber:x:data' type='submit'>"
+                    f"{''.join(fields)}</x><set xmlns='{NS_RSM}'>{rsm}</set></query>",
+                    on_message=messages.append)
+    done = fin.find(f"{{{NS_MAM}}}fin")
+    return messages, done is not None and done.get("complete") == "true"
+
+
+# --- One pass ------------------------------------------------------------------
+
+def sync(client, cfg, state, state_path, env=None):
+    """Hand everything new to OmaMastery. Returns counts."""
+    wall = f"struggles.{cfg['domain']}"
+    counts = {"added": 0, "held": 0, "waiting": False}
+
+    # Held posts first: OmaMastery may have the class now.
+    still = []
+    for post in state["held"]:
+        ok = deliver(post, cfg["omamastery"], env)
+        if ok is None:
+            counts["waiting"] = True
+            still.append(post)
+        elif ok:
+            counts["added"] += 1
+        else:
+            still.append(post)
+    if len(still) != len(state["held"]):
+        state["held"] = still
+        save_state(state_path, state)
+    if counts["waiting"]:
+        counts["held"] = len(state["held"])
+        return counts
+
+    start = None
+    while True:
+        try:
+            page, complete = mam_page(client, wall, after=state["after"], start=start)
+        except IqError as e:
+            if e.args[0] != "item-not-found" or not state["after"]:
+                raise
+            # The last post handed over has expired from the archive: everything
+            # older went with it, so carry on from its time.
+            state["after"], start = None, state["after_time"]
+            continue
+        for message in page:
+            parsed = post_from_result(message, wall)
+            if not parsed:
+                continue
+            archive_id, stamp, post = parsed
+            if post:
+                ok = deliver(post, cfg["omamastery"], env)
+                if ok is None:
+                    counts["waiting"] = True
+                    counts["held"] = len(state["held"])
+                    return counts  # omamastery isn't there: stop, keep our place
+                if ok:
+                    counts["added"] += 1
+                else:
+                    state["held"].append(post)
+            state["after"], state["after_time"] = archive_id, stamp
+            save_state(state_path, state)
+        if complete or not page:
+            break
+    counts["held"] = len(state["held"])
+    return counts
+
+
+def report(counts, state):
+    if counts["waiting"]:
+        log("omamastery isn't installed (or isn't on PATH); posts wait on the server")
+    if counts["added"]:
+        log(f"{counts['added']} post(s) added to OmaMastery")
+    if state["held"]:
+        classes = sorted({p["class"] for p in state["held"]})
+        log(f"{len(state['held'])} post(s) held: OmaMastery has no class for {', '.join(classes)} "
+            "(name a class folder that way, or add pim = \"CLASS-ID\" to its class.toml)")
+
+
+def connect(cfg):
+    client = Client(cfg["server"], cfg["port"], cfg["domain"], cfg["ca"])
+    client.connect(cfg["login"], read_password(cfg["password_file"]))
+    return client
+
+
+def once(cfg, state_path):
+    state = load_state(state_path)
+    client = connect(cfg)
+    try:
+        counts = sync(client, cfg, state, state_path)
+    finally:
+        client.close()
+    report(counts, state)
+    return 1 if counts["waiting"] or state["held"] else 0
+
+
+def run(cfg, state_path):
+    """Stay signed in and check every interval; reconnect after a drop."""
+    log(f"checking for {cfg['login']}@{cfg['domain']}'s struggle wall every {cfg['interval']}s")
+    backoff = 5
+    while True:
+        try:
+            client = connect(cfg)
+            backoff = 5
+            try:
+                while True:
+                    state = load_state(state_path)
+                    report(sync(client, cfg, state, state_path), state)
+                    time.sleep(cfg["interval"])
+            finally:
+                client.close()
+        except (OSError, ssl.SSLError, ET.ParseError, BridgeError) as e:
+            log(f"{type(e).__name__}: {e}; trying again in {backoff}s")
+            time.sleep(backoff)
+            backoff = min(backoff * 2, 300)
+
+
+# --- setup -----------------------------------------------------------------------
+
+UNIT = """[Unit]
+Description=pim struggle wall into OmaMastery
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+ExecStart={python} -I {script} run --config {config} --state {state}
+Restart=always
+RestartSec=30
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=default.target
+"""
+
+
+def setup(args):
+    if not DOMAIN_RE.match(args.domain):
+        raise BridgeError(f"not a domain: {args.domain!r}")
+    if not LOGIN_RE.match(args.login):
+        raise BridgeError(f"not a login: {args.login!r}")
+    config = Path(args.config)
+    password_file = config.with_name("struggles-bridge.password")
+    password = sys.stdin.readline().strip() if args.password_stdin else getpass.getpass(
+        f"pim password for {args.login}@{args.domain}: ")
+    if not password:
+        raise BridgeError("no password given")
+    lines = [f"domain = {json.dumps(args.domain)}", f"login = {json.dumps(args.login)}",
+             f"password_file = {json.dumps(str(password_file))}"]
+    if args.server:
+        lines.append(f"server = {json.dumps(args.server)}")
+    if args.ca:
+        lines.append(f"ca = {json.dumps(str(Path(args.ca).resolve()))}  # the server's certificate")
+    if args.omamastery:
+        lines.append(f"omamastery = {json.dumps(args.omamastery)}")
+    write_private(password_file, password + "\n")
+    write_private(config, "# pim-struggles-bridge (see its --help)\n" + "\n".join(lines) + "\n")
+    load_config(config)
+    unit = Path(args.unit_dir).expanduser() / "pim-struggles-bridge.service"
+    unit.parent.mkdir(parents=True, exist_ok=True)
+    unit.write_text(UNIT.format(python=sys.executable, script=Path(__file__).resolve(),
+                                config=config.resolve(), state=Path(args.state).resolve()))
+    log(f"wrote {config}, {password_file} and {unit}")
+    log("start it with: systemctl --user daemon-reload && systemctl --user enable --now pim-struggles-bridge")
+
+
+def main(argv=None):
+    p = argparse.ArgumentParser(prog="pim-struggles-bridge", description=__doc__.splitlines()[0])
+    sub = p.add_subparsers(dest="cmd", required=True)
+    for name in ("run", "once", "setup"):
+        s = sub.add_parser(name)
+        s.add_argument("--config", default=str(default_config()))
+        s.add_argument("--state", default=str(default_state()))
+        if name == "setup":
+            s.add_argument("--domain", required=True)
+            s.add_argument("--login", required=True)
+            s.add_argument("--server", help="address to connect to, if not the domain")
+            s.add_argument("--ca", help="trust this certificate file (a self-signed test server)")
+            s.add_argument("--omamastery", help="the omamastery command, if not on PATH")
+            s.add_argument("--password-stdin", action="store_true")
+            s.add_argument("--unit-dir", default=str(xdg("XDG_CONFIG_HOME", ".config") / "systemd" / "user"))
+    args = p.parse_args(argv)
+    try:
+        if args.cmd == "setup":
+            setup(args)
+            return 0
+        cfg = load_config(args.config)
+        if args.cmd == "once":
+            return once(cfg, args.state)
+        run(cfg, args.state)
+    except (BridgeError, OSError, ssl.SSLError, ET.ParseError) as e:
+        print(f"pim-struggles-bridge: {e}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

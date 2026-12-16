@@ -125,5 +125,17 @@ Siblings: `../pacos`, `../omalocker`, `../omamastery`, `../omaclass`.
 - 2026-12-15: `make ubuntu-check` passes with the web plugin (seno ran it as
   `sudo make ubuntu-check`: one fingerprint prompt; `sudo -v && make ... DOCKER="sudo docker"`
   fails because the inner sudo has no terminal). `web-stuck` merged into main.
+- 2026-12-15: struggle wall into OmaMastery (branch `struggles-bridge`):
+  `bin/pim-struggles-bridge` (setup/run/once), standard library only (STARTTLS,
+  SCRAM-SHA-1, bind, MAM), a systemd user service; never sends presence, polls the
+  teacher's archive each minute, `omamastery struggles ... --add -` with text on stdin.
+  `tests/test_bridge.py` 14 tests; `tests/live_bridge.py` 7 checks pass on the dev server
+  with fictional accounts and a throwaway OMAMASTERY_HOME (the real omamastery 0.3.2), in a
+  transient `systemd-run --user` unit; seen by hand: 75 s idle and a server restart, then
+  posts still arrive. Not installed as a real service on seno's machine. pim's later job:
+  docs/pim-client-struggles.md. Gotchas: slixmpp isn't packaged for Arch (AUR only); no
+  presence means no live messages, so the bridge polls MAM; OmaMastery's `add` doesn't
+  dedupe; the wall's 5-an-hour limit makes back-to-back live runs fail unless the module is
+  reloaded first.
 - Next: run the install on seno's Ubuntu test server (test subnet); try the web client from a Mac; set-your-away-message command in pim; then
   `mod_pim_policy` (1:1 rules).
