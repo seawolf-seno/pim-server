@@ -102,5 +102,11 @@ Siblings: `../pacos`, `../omalocker`, `../omamastery`, `../omaclass`.
   raises no `message` event for a bodyless message (use an `in` filter) and doesn't know
   RFC 6120's `policy-violation`; a test run that dies leaves a smacks-hibernated session
   that later passes stanzas on to the next session.
+- 2026-12-15: `make ubuntu-check` passes (seno ran it) with the struggle wall, after fixing an
+  older install bug it exposed: install.sh seeded the fixture's `pim.test` into school.json
+  and groups.txt, so on an installed server buddy lists and rooms named the wrong domain.
+  `pim-seed build --domain` now overrides it; the check now looks for a classmate on the
+  server's domain. `struggle-wall` merged into main. Still dev server and container only,
+  fictional accounts.
 - Next: run the install on seno's Ubuntu test server (test subnet); try the web client from a Mac; set-your-away-message command in pim; then
   `mod_pim_policy` (1:1 rules).

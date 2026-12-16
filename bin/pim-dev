@@ -48,9 +48,11 @@ running() {
 
 # Stop Prosody and wait for it to exit, so an "up" right after works.
 stop() {
-  kill "$(cat "$dev/prosody.pid")"
+  local pid
+  pid=$(cat "$dev/prosody.pid" 2>/dev/null) || return 0 # already gone
+  kill "$pid" 2>/dev/null || return 0
   for _ in $(seq 100); do
-    running || return 0
+    kill -0 "$pid" 2>/dev/null || return 0
     sleep 0.1
   done
   echo "pim-dev: Prosody is still running after 10 seconds" >&2
