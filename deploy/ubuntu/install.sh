@@ -110,7 +110,7 @@ seed_school() {
   install -d -m 750 -o prosody -g prosody "$state"
   rm -rf "$state/seed"
   python3 -I "$app/bin/pim-seed" build --school "$etc/school/school.toml" \
-    --schedule "$etc/school/schedule.toml" --out "$state/seed"
+    --schedule "$etc/school/schedule.toml" --out "$state/seed" --domain "$domain"
   chown -R prosody:prosody "$state/seed"
 }
 

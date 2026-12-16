@@ -37,6 +37,9 @@ def role_of(login):
     return "student" if STUDENT_RE.match(login) else "staff"
 
 
+DOMAIN_RE = re.compile(r"^[a-z0-9]([a-z0-9-]{0,62}\.)+[a-z]{2,63}$")
+
+
 def load_toml(path):
     try:
         with open(path, "rb") as f:
@@ -197,7 +200,14 @@ def inside_git_repo(path):
 
 
 def build(args):
-    school = check_school(load_toml(args.school), args.real)
+    raw = load_toml(args.school)
+    if args.domain:
+        # The server's own domain wins over the school file's (the fictional
+        # school says pim.test, which only the dev server uses).
+        if not DOMAIN_RE.match(args.domain):
+            raise SeedError(f"not a valid domain: {args.domain!r}")
+        raw["domain"], raw["rooms_domain"] = args.domain, f"rooms.{args.domain}"
+    school = check_school(raw, args.real)
     school["schedule"] = check_schedule(load_toml(args.schedule))
     out = Path(args.out)
     if args.real and inside_git_repo(out):
@@ -227,6 +237,8 @@ def main(argv=None):
     b.add_argument("--schedule", required=True)
     b.add_argument("--out", required=True)
     b.add_argument("--real", action="store_true", help="allow a school file not marked fictional")
+    b.add_argument("--domain", help="the server's domain, instead of the school file's "
+                   "(rooms go on rooms.DOMAIN)")
     args = parser.parse_args(argv)
     try:
         build(args)

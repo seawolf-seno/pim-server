@@ -120,6 +120,20 @@ class Build(unittest.TestCase):
             self.assertIn("rteague29\n", (out / "accounts.txt").read_text())
             self.assertEqual((out / "groups.txt").stat().st_mode & 0o777, 0o600)
 
+    def test_domain_overrides_the_school_file(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "out"
+            r = self.run_seed("--domain", "chat.pim.internal", out=out)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            data = json.loads((out / "school.json").read_text())
+            self.assertEqual((data["domain"], data["rooms_domain"]), ("chat.pim.internal", "rooms.chat.pim.internal"))
+            groups = (out / "groups.txt").read_text()
+            self.assertIn("rteague29@chat.pim.internal=", groups)
+            self.assertNotIn("@pim.test", groups)
+            bad = self.run_seed("--domain", "Not A Domain", out=out)
+            self.assertEqual(bad.returncode, 1)
+            self.assertIn("not a valid domain", bad.stderr)
+
     def test_real_refuses_git_repo(self):
         # This repository is a git repository.
         r = self.run_seed("--real", out=ROOT / "build" / "real-test")

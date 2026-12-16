@@ -52,6 +52,12 @@ c.ssl_context = ssl.create_default_context(cafile=cert)
 c.register_plugin("xep_0030")
 done = asyncio.get_event_loop().create_future()
 async def started(_):
+    # Buddy lists name accounts on this server's domain, not the fixture's pim.test.
+    roster = await c.get_roster()
+    domain = jid.split("@")[1]
+    if "jmarchetti29@" + domain not in [str(j) for j in c.client_roster]:
+        done.set_result(False)
+        return
     # The struggle wall lists the student's own classes (Biology, English 10).
     items = await c.plugin["xep_0030"].get_items(jid="struggles." + jid.split("@")[1])
     done.set_result(len(items["disco_items"]["items"]) == 2)
@@ -62,7 +68,7 @@ ok = asyncio.get_event_loop().run_until_complete(asyncio.wait_for(done, 15))
 c.disconnect()
 sys.exit(0 if ok else 1)
 EOF
-pass "a fictional student signs in over TLS with their generated password and sees the struggle wall"
+pass "a fictional student signs in over TLS with their generated password, sees classmates on this domain and the struggle wall"
 
 code=$(curl -sS --resolve "$domain:5281:$ip" --cacert "$crt" -o /dev/null -w "%{http_code}" \
   "https://$domain:5281/chat/")
