@@ -150,5 +150,7 @@ Siblings: `../pacos`, `../omalocker`, `../omamastery`, `../omaclass`.
   what the school server needs. **Not yet on a real phone, iPad or Chromebook** (Safari's
   engine untested). Gotchas: Converse's "trusted" is set from the login form's checkbox,
   so hiding it makes every device untrusted; Converse already sets 16px text boxes.
+- 2026-12-15: `make ubuntu-check` passes with the serverAuth certificate (seno ran it);
+  `web-phones` merged into main.
 - Next: run the install on seno's Ubuntu test server (test subnet); try the web client from a Mac; set-your-away-message command in pim; then
   `mod_pim_policy` (1:1 rules).
