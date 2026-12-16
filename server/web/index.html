@@ -14,7 +14,7 @@
   <link rel="stylesheet" href="dist/converse.min.css">
   <script type="module" src="dist/converse.min.js"></script>
   <!-- pim's plugin (sign-out, status text, Stuck?). bin/pim-web pin sets the hash. -->
-  <script type="module" src="pim.js" integrity="sha384-FpFme1uKEa9Q6xCewSAX9h3rVxdYN0Ef5nGIlzxQIsME4J5P4lfFJYdQxCnYcpQn"></script>
+  <script type="module" src="pim.js" integrity="sha384-E0dC7MI/qH7a86VQrEWhP9ohXywtrlgqYfh3HwJH46aX/BopwvT1E9TqLGXy2CuS"></script>
 </head>
 <body class="converse-fullscreen">
   <noscript>pim needs JavaScript turned on.</noscript>
@@ -51,7 +51,11 @@
       // outlast the bell.
       synchronize_availability: false,
 
-      // Shared computers: keep chats only for this tab, and clear them on sign-out.
+      // Shared computers, iPads and Chromebooks: every device is treated as shared
+      // (no "This is a trusted device" box), so Converse keeps no login name or
+      // sign-in keys after the tab, and chats stay only in the tab and are cleared
+      // on sign-out.
+      allow_user_trust_override: false,
       persistent_store: "sessionStorage",
       clear_cache_on_logout: true,
     });

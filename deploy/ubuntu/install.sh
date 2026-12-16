@@ -125,10 +125,14 @@ fetch_web() {
 make_certificate() {
   step "Certificate"
   local crt=/etc/prosody/certs/$domain.crt key=/etc/prosody/certs/$domain.key
-  if [[ ! -f $crt ]]; then
+  # iPads, iPhones and Macs refuse a TLS certificate without serverAuth in its
+  # key usage, or valid for more than 825 days, even after it's trusted. One made
+  # before serverAuth was added is made again (devices then trust the new file).
+  if [[ ! -f $crt ]] || ! openssl x509 -in "$crt" -noout -ext extendedKeyUsage 2>/dev/null |
+      grep -q "TLS Web Server Authentication"; then
     openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 825 \
       -subj "/CN=$domain" -addext "subjectAltName=DNS:$domain,DNS:rooms.$domain" \
-      -addext "basicConstraints=critical,CA:TRUE" \
+      -addext "basicConstraints=critical,CA:TRUE" -addext "extendedKeyUsage=serverAuth" \
       -keyout "$key" -out "$crt" 2>/dev/null
   fi
   chown root:prosody "$crt" "$key"

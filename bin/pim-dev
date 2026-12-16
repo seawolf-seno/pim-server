@@ -64,10 +64,13 @@ ctl() { prosodyctl --config "$cfg" "$@"; }
 seed() {
   mkdir -p "$dev/data" "$dev/certs"
   # A self-signed certificate for the dev domain. Clients trust this file only.
-  if [[ ! -f $dev/certs/$host.crt ]]; then
+  # Apple devices also want at most 825 days and serverAuth in the key usage;
+  # one made before that was added is made again.
+  if [[ ! -f $dev/certs/$host.crt ]] || ! openssl x509 -in "$dev/certs/$host.crt" -noout \
+      -ext extendedKeyUsage 2>/dev/null | grep -q "TLS Web Server Authentication"; then
     openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 825 \
       -subj "/CN=$host" -addext "subjectAltName=DNS:$host,DNS:rooms.$host" \
-      -addext "basicConstraints=critical,CA:TRUE" \
+      -addext "basicConstraints=critical,CA:TRUE" -addext "extendedKeyUsage=serverAuth" \
       -keyout "$dev/certs/$host.key" -out "$dev/certs/$host.crt" 2>/dev/null
     chmod 600 "$dev/certs/$host.key"
   fi

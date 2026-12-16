@@ -7,7 +7,8 @@
 // Two students sign in from their own browser profiles, see their buddy lists
 // (with a classmate away during Biology), and send each other a message. A student
 // posts to the struggle wall with "Stuck?", and the teacher's browser receives it
-// with no login in it (checked in the raw websocket frames). Chromium
+// with no login in it (checked in the raw websocket frames). Then a third student
+// uses the page at phone size (390 x 844, touch, an iPhone's user agent). Chromium
 // trusts only the dev certificate (by its public key) and maps pim.test to
 // 127.0.0.1, so nothing on this computer changes.
 
@@ -74,11 +75,22 @@ class CDP {
   }
 }
 
+const PHONE = { width: 390, height: 844 };
+const PHONE_UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 " +
+  "(KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1";
+
 // A browser tab in its own profile, so two students don't share storage.
-async function openTab(cdp) {
+// { phone: true } makes it phone-sized, with touch, before the page loads.
+async function openTab(cdp, { phone = false } = {}) {
   const { browserContextId } = await cdp.send("Target.createBrowserContext");
-  const { targetId } = await cdp.send("Target.createTarget", { url: page, browserContextId });
+  const { targetId } = await cdp.send("Target.createTarget", { url: phone ? "about:blank" : page, browserContextId });
   const { sessionId } = await cdp.send("Target.attachToTarget", { targetId, flatten: true });
+  if (phone) {
+    await cdp.send("Emulation.setDeviceMetricsOverride", { ...PHONE, deviceScaleFactor: 3, mobile: true }, sessionId);
+    await cdp.send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 }, sessionId);
+    await cdp.send("Emulation.setUserAgentOverride", { userAgent: PHONE_UA }, sessionId);
+    await cdp.send("Page.navigate", { url: page }, sessionId);
+  }
   const evaluate = async (expression) => {
     const r = await cdp.send("Runtime.evaluate",
       { expression, returnByValue: true, awaitPromise: true }, sessionId);
@@ -209,6 +221,8 @@ async function run(cdp) {
 
   await stuck(riley, okafor);
 
+  await phone(cdp, jordan);
+
   const holds = () => riley.evaluate(`(${stored})(${JSON.stringify(note)})`);
   if (!(await holds())) fail("the chat isn't in the tab's storage, so the sign-out check would prove nothing");
   if (await riley.evaluate("indexedDB.databases().then((d) => d.length)")) fail("chats went to IndexedDB, not the tab's session storage");
@@ -216,6 +230,60 @@ async function run(cdp) {
   await waitFor(riley, "document.querySelector('input[name=password]')", "the sign-in form after signing out");
   await waitFor(riley, `(async () => !(await (${stored})(${JSON.stringify(note)})))()`, "the chat to be cleared");
   pass("chats stay in the tab only, and signing out clears them");
+}
+
+// Kenji on a phone: the sign-in screen, the buddy list, a chat and back, and
+// Stuck?, all inside a phone's width, with text boxes an iPhone won't zoom into.
+async function phone(cdp, jordan) {
+  const kenji = await openTab(cdp, { phone: true });
+  const fits = `(() => {
+    const d = document.documentElement;
+    if (d.scrollWidth > ${PHONE.width}) return false;
+    const boxes = [...document.querySelectorAll('input:not([type=checkbox]):not([type=hidden]), textarea')].filter((e) => e.offsetParent);
+    return boxes.every((e) => parseFloat(getComputedStyle(e).fontSize) >= 16);
+  })()`;
+  const onScreen = (selector) => `(() => { const e = document.querySelector(${JSON.stringify(selector)}); if (!e) return false;
+    const r = e.getBoundingClientRect(); return r.width > 0 && r.left >= 0 && r.top >= 0 && r.right <= ${PHONE.width} + 2 && r.bottom <= ${PHONE.height} + 2; })()`; // 2px: a border
+
+  await waitFor(kenji, "document.querySelector('input[name=password]')", "the phone's sign-in form");
+  await waitFor(kenji, `document.querySelector('#pim-brand h1')?.textContent === 'pim'`, "pim's heading");
+  const signin = await kenji.evaluate(`({ fits: ${fits}, brand: !!document.querySelector('converse-brand-logo')?.offsetParent,
+    trust: !!document.querySelector('input[name=trusted]'), heading: ${onScreen("#pim-brand")}, button: ${onScreen("converse-login-form [type=submit]")} })`);
+  if (!signin.fits || signin.brand || signin.trust || !signin.heading || !signin.button) fail(`phone sign-in: ${JSON.stringify(signin)}`);
+  pass("phone: the sign-in screen says pim, fits, and has no trusted-device box");
+
+  await signIn(kenji, "kosei30");
+  await waitFor(kenji, has("Jules Marchetti") + " && document.getElementById('pim-stuck')", "the phone's buddy list");
+  await new Promise((r) => setTimeout(r, 500));
+  const list = await kenji.evaluate(`({ fits: ${fits}, stuck: ${onScreen("#pim-stuck")},
+    kept: [...Object.entries(localStorage)].filter(([k, v]) => (k + v).includes('kosei30')).length })`);
+  if (!list.fits || !list.stuck) fail(`phone buddy list: ${JSON.stringify(list)}`);
+  if (list.kept) fail("the phone kept the login name in localStorage");
+  pass("phone: the buddy list and Stuck? fit the screen, and no login name is kept");
+
+  await openChat(kenji, "Jules Marchetti");
+  await waitFor(kenji, `document.querySelector('converse-chat textarea.chat-textarea')?.offsetParent`, "the chat");
+  const chat = await kenji.evaluate(`({ fits: ${fits}, box: ${onScreen("converse-chat textarea.chat-textarea")},
+    width: document.querySelector('converse-chat').getBoundingClientRect().width })`);
+  if (!chat.fits || !chat.box || chat.width < PHONE.width - 60) fail(`phone chat: ${JSON.stringify(chat)}`);
+  const hello = `From my phone ${Date.now() % 1000}`;
+  await say(kenji, hello);
+  await waitFor(jordan, has(hello) + " || " + has("New messages"), "the phone's message");
+  await kenji.evaluate("document.querySelector('converse-chat converse-icon.fa-arrow-left').dispatchEvent(new MouseEvent('click', { bubbles: true }))");
+  await waitFor(kenji, `${onScreen("#pim-stuck")}`, "back to the buddy list");
+  pass("phone: a chat fills the screen, a message goes out, and the back arrow returns to the list");
+
+  await kenji.evaluate("document.getElementById('pim-stuck').click()");
+  await waitFor(kenji, "document.getElementById('pim-stuck-dialog')?.open", "the phone's Stuck? dialog");
+  const dialog = await kenji.evaluate(`({ fits: ${fits}, dialog: ${onScreen("#pim-stuck-dialog")} })`);
+  if (!dialog.fits || !dialog.dialog) fail(`phone Stuck?: ${JSON.stringify(dialog)}`);
+  await kenji.evaluate(`(() => {
+    const s = document.querySelector('#pim-stuck-dialog section[data-class="english-10"]');
+    s.querySelector('textarea').value = 'what counts as evidence';
+    s.querySelector('button').click();
+  })()`);
+  await waitFor(kenji, `document.querySelector('#pim-stuck-dialog section[data-class="english-10"] .pim-result').textContent === 'Sent anonymously.'`, "the phone's post");
+  pass("phone: Stuck? fits the screen and a post goes through");
 }
 
 // The struggle wall from the web page: Rowan posts, Mr. Okafor receives it with

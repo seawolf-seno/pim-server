@@ -190,7 +190,8 @@ class Page(unittest.TestCase):
                         'allow_contact_removal: false', 'allow_muc_invitations: false',
                         '"converse-omemo"', 'persistent_store: "sessionStorage"',
                         'clear_cache_on_logout: true', 'locked_domain: domain',
-                        'synchronize_availability: false', 'whitelisted_plugins: ["pim"]'):
+                        'synchronize_availability: false', 'whitelisted_plugins: ["pim"]',
+                        'allow_user_trust_override: false'):
             with self.subTest(setting=setting):
                 self.assertIn(setting, page)
 

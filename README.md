@@ -91,7 +91,12 @@ sudo ufw allow from 192.168.0.0/16 to any port 5281 proto tcp
 ```
 
 The school server will have a real name and a public certificate, so students won't need
-either step.
+either step. What a self-signed certificate means on iPads, phones and Chromebooks, and
+how to trust it on a test device: [docs/certificates.md](docs/certificates.md).
+
+The page works at phone and tablet sizes (Converse's own layout, checked in headless
+Chromium at 390 x 844 in `make live-web`). Every device is treated as shared: no
+"trusted device" box, and nothing is kept after the tab.
 
 ## Struggle wall into OmaMastery (teacher's computer)
 

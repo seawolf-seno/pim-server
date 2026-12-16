@@ -161,7 +161,18 @@ already on the server, so the web page gets them with no extra work.
        password per account. `deploy/ubuntu/install.sh`, checked in a container
        (`make ubuntu-check`); next, the real server.
 6. [ ] School server: the page at the school's own address with a public certificate,
-       once the server's home is decided.
+       once the server's home is decided (`docs/certificates.md`: what the self-signed
+       test certificate means on each kind of device, and what the school server needs).
+7. [x] Phones and tablets (2026-12-15): Converse already lays out for a phone (one column;
+       a chat fills the screen, with a back arrow) and an iPad (list and chat side by
+       side); text boxes are 16px, so iPhones don't zoom in. Added: the sign-in screen says
+       pim (not Converse, no "XMPP Address"), and there's no "This is a trusted device"
+       box: every device is treated as shared (`allow_user_trust_override: false`), so no
+       login name or sign-in keys are kept after the tab, which matters for shared iPads
+       and Chromebooks. Certificates now carry serverAuth, which Apple devices require.
+       `make live-web` 20 checks, 4 of them at phone size (390 x 844, touch, an iPhone's
+       user agent) in headless Chromium; screenshots at 360 x 740 and 820 x 1180 by hand.
+       Not yet on a real phone, iPad or Chromebook: Safari's own engine isn't tested.
 
 Status text (fixed 2026-12-15 in `server/web/pim.js`): Converse 14 shows a contact's away
 icon but not their status text, and never learns its own rewritten presence (Prosody
@@ -229,9 +240,11 @@ Not ours to pick. The server is built so any answer works; each changes only wha
    (`install.sh --struggles-archive`), and what students and families are told. Until it
    is set the wall refuses posts.
 2. **Where the school server runs and its address.** A school machine on the PacOS
-   network, a school data center or a hosted server; and its DNS name. Changes: the
+   network, a school data center or a hosted server; its DNS name; and whether it's
+   reachable from home (students' own phones) or only on school Wi-Fi. Changes: the
    `--domain`, the certificate (a public one for the real name, so phones and iPads trust
-   it), the web address students open, and the time zone (the server's is the school's).
+   it with no setup: `docs/certificates.md`), the web address students open, what must be
+   open to the internet, and the time zone (the server's is the school's).
 3. **How families are told.** Handbook, a letter, the consent form, or all three: that
    messages are archived, who can read them, and how the struggle wall works. No code
    changes; students wait for it.

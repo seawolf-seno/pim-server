@@ -139,5 +139,16 @@ Siblings: `../pacos`, `../omalocker`, `../omamastery`, `../omaclass`.
   reloaded first.
 - 2026-12-15: `make ubuntu-check` passes with the bridge's unit tests in `make test` (seno
   ran it); `struggles-bridge` merged into main.
+- 2026-12-15: phones and tablets (branch `web-phones`): sign-in says pim, no
+  trusted-device box (`allow_user_trust_override: false`: nothing kept after the tab,
+  for shared iPads and Chromebooks); certificates (pim-dev and install.sh) now carry
+  serverAuth, which Apple requires even for a trusted certificate, and an older one is
+  made again. `make live-web` 20 checks (4 at phone size, 390 x 844 with touch) pass in
+  headless Chromium on the dev server, fictional accounts; 7 fresh-start runs in a row
+  passed after one unexplained failure whose output wasn't kept. Screenshots at 360 x 740
+  and 820 x 1180 by hand. docs/certificates.md: self-signed on each kind of device, and
+  what the school server needs. **Not yet on a real phone, iPad or Chromebook** (Safari's
+  engine untested). Gotchas: Converse's "trusted" is set from the login form's checkbox,
+  so hiding it makes every device untrusted; Converse already sets 16px text boxes.
 - Next: run the install on seno's Ubuntu test server (test subnet); try the web client from a Mac; set-your-away-message command in pim; then
   `mod_pim_policy` (1:1 rules).

@@ -3,6 +3,7 @@
 // refuses a changed copy. No AI, nothing from anywhere but the school server.
 //
 //   * Signing out reloads the page, so the next student gets a fresh form.
+//   * The sign-in screen says pim, not Converse, and asks for the school login.
 //   * Classmates' status text ("In Biology · Block 2") under their names: the
 //     server sets it, and Converse 14 shows only the away icon.
 //   * "Others see you as away: In Biology · Block 2" while the server shows
@@ -27,6 +28,10 @@ const NOTICE =
 const SHOW_WORDS = { away: "away", xa: "away", dnd: "busy", chat: "available", online: "available" };
 
 const CSS = `
+converse-brand-logo, label[for="converse-login-jid"] { display: none !important; }
+#pim-brand { text-align: center; margin: 2rem 1rem 1.5rem; }
+#pim-brand h1 { font-size: 2.5rem; margin: 0 0 0.25rem; }
+#pim-brand p { margin: 0; }
 .pim-status-msg { display: block; font-size: 0.8em; opacity: 0.75; margin: -0.3em 0 0 38px;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #pim-bar { padding: 0.25rem 1rem 0.75rem; }
@@ -94,6 +99,13 @@ converse.plugins.add("pim", {
     }
 
     function decorate() {
+      const login = document.querySelector("converse-login-form");
+      if (login && login.previousElementSibling?.id !== "pim-brand") {
+        document.getElementById("pim-brand")?.remove();
+        login.before(el("div", { id: "pim-brand" }, el("h1", { textContent: "pim" }),
+          el("p", { textContent: "Sign in with your school login and password." })));
+      }
+
       const roster = _converse.state.roster;
       for (const link of document.querySelectorAll("converse-roster-contact a[data-jid]")) {
         const text = roster?.get(link.dataset.jid)?.get("status") || "";
